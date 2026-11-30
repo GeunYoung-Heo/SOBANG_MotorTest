@@ -1,0 +1,17 @@
+[
+ {
+  "label": "왼쪽 회전 0.2 rad/s",
+  "sign": 1,
+  "rate_cmd": 0.2,
+  "t0": 800.561,
+  "dur": 6.89,
+  "yaw_total_deg": 61.5,
+  "rate_meas": 0.149,
+  "next": "멈춤",
+  "t": 807.452,
+  "yaw": 37.53327668926224,
+  "back1": null,
+  "back6": null,
+  "cut": null
+ }
+]

@@ -1,0 +1,19 @@
+   756.466 [GUI] 정책 보행: 시작 요청 (서기·회전: real_clamp12 서기·보행 + real_clamp12_turn 회전, 정책을 켜면 서기, 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.5236, L hip yaw 부호 -1 영점 0.2441, L hip pitch 부호 -1 영점 3.8354, L knee pitch 부호 -1 영점 -4.3998, L ankle pitch 부호 -1 영점 1.9838, L ankle roll 부호 -1 영점 0.2539, R hip roll 부호 -1 영점 1.0262, R hip yaw 부호 -1 영점 1.3778, R hip pitch 부호 -1 영점 -3.1488, R knee pitch 부호 -1 영점 4.9853, R ankle pitch 부호 -1 영점 -1.1892, R ankle roll 부호 -1 영점 -0.0675
+   756.614 [GUI] 정책 보행: Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+   756.616 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'started', 'log': '/home/radxa/motor_bridge/logs/real_walk_20261130_133604_real_clamp12-turn_12Nm.npz', 'policy': 'real_clamp12', 'turn_policy': 'real_clamp12_turn', 'torque_clamp': True, 'limit_nm': 12.0, 'trained_clamp': True, 'tilt_limit_deg': 30.0, 'track_limit_deg': 30.0, 'track_time_s': 0.5}
+   760.911 [GUI] 정책 보행: 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+   793.995 [GUI] 정책 보행: 정책 켜기 (발이 바닥에 닿음, IMU 앞 숙임 -4.4° 오른쪽 +0.7°, 명령 서기 0)
+   794.102 [GUI] 정책 보행: 정책 보행 시작
+   800.561 [GUI] 정책 보행: 명령: 왼쪽 회전 0.2 rad/s (vx 0.00 m/s, wz +0.20 rad/s)
+   800.635 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_turn (회전)
+   807.224 [GUI] 정책 보행: 멈춤 요청: 서기·회전 '멈춤' 버튼
+   807.225 [GUI] 모두 힘 풀기 (서기·회전 '멈춤' 버튼)
+   807.235 [CAN] 모든 노드 IDLE 명령 (12개, 버스 2개)
+   807.243 [CAN] [Radxa] [bridge] 모두 힘 풀기 (정책 멈춤: 서기·회전 '멈춤' 버튼): IDLE 프레임 48개
+   807.353 [CAN] [Radxa] stopped: stop requested; log -> /home/radxa/motor_bridge/logs/real_walk_20261130_133604_real_clamp12-turn_12Nm.npz
+   807.451 [GUI] 정책 보행: 목표를 자른 주기 327 / 2520, 추종 오차 최대 22.0°, 버스 전압 최저 24.26 V (node 6)
+   807.451 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'stopped', 'reason': "서기·회전 '멈춤' 버튼", 'log': '/home/radxa/motor_bridge/logs/real_walk_20261130_133604_real_clamp12-turn_12Nm.npz', 'log_size': 1980686, 'io_log': '/home/radxa/motor_bridge/logs/real_walk_20261130_133604_real_clamp12-turn_12Nm_io.npz', 'clamp_cycles': 327, 'sent': 2520, 'policy': 'real_clamp12', 'turn_policy': 'real_clamp12_turn', 'track_err_max_deg': 22.0}
+   807.452 [GUI] 정책 보행: 왼쪽 회전 0.2 rad/s 끝: 6.9 s, yaw +62°, 실측 0.15 rad/s (명령 0.20) → 멈춤
+   807.453 [GUI] 정책 보행: 회전 1번 (되돌아감 6 s까지 잰 것 0번): 왼쪽 회전 0.2 rad/s 6.9 s 실측 0.15 rad/s
+   807.454 [GUI] 정책 보행: 멈춤: 서기·회전 '멈춤' 버튼
+   808.341 [GUI] 정책 보행: Radxa 기록 → logs/policy_walk_20261130_133604_real_clamp12+turn_12Nm/real_walk.npz (1934 KB) + real_walk_io.npz
