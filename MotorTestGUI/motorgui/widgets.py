@@ -16,10 +16,11 @@ from . import protocol as P
 from .config import TURN_TO_JOINT_DEG, driver_joint_gains
 from .imu import AXIS_CHOICES, SENSOR_SHORT, axes_valid, gravity_body, roll_pitch_yaw
 from .plots import JointPlots
+from .stand_turn_tab import StandTurnTab
 from .policy_walk import (FORWARD_DEFAULT, FORWARD_MAX, LEAN_OK_DEG, STATE_KO as STATE_KO_POLICY, TILT_LIMIT_DEG,
                           TRACK_LIMIT_DEG, TRACK_TIME_S, VBUS_STOP_V)
 from .theme import C, dot_icon
-from .walk import LOG_DIR, MAX_DPS as WALK_MAX_DPS, STAGE_KO, WARN_DPS as WALK_WARN_DPS, WalkParams, open_folder
+from .walk import LOG_DIR, open_folder
 
 CANABLE_VIDPID = (0x16D0, 0x117E)
 
@@ -751,8 +752,9 @@ class JointPanel(QWidget):
         self.tabs = QTabWidget()
         self.tabs.addTab(_scroll(self._build_cmd_tab()), "명령")
         self.tabs.addTab(_scroll(self._build_cal_tab()), "영점·방향 설정")
-        self.tabs.addTab(_scroll(self._build_walk_tab()), "보행 테스트")
         self._policy_tab = self.tabs.addTab(_scroll(self._build_policy_tab()), "정책 보행")
+        self.st_tab = StandTurnTab(app, lambda text, error: self._show(text, error), lambda fn, *a: self._do(fn, *a))
+        self._st_tab = self.tabs.addTab(_scroll(self.st_tab), "서기·회전")
         self._imu_tab = self.tabs.addTab(_scroll(self._build_imu_tab()), "IMU 자세")
         self.tabs.setMinimumHeight(170)
         split.addWidget(self.tabs)
@@ -1137,228 +1139,6 @@ class JointPanel(QWidget):
         else:
             self.sweep_status.setText("실물 로봇에 연결하면 쓸 수 있습니다")
 
-    # ------------------------------------------------------------------ 보행 테스트 탭
-    def _build_walk_tab(self):
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setSpacing(6)
-        # 시연 중에 바로 보여야 하는 버튼·상태를 맨 위에, 설정은 그 아래
-        row = QHBoxLayout()
-        self.wk_start = QPushButton("▶ 보행 테스트 시작")
-        self.wk_start.setObjectName("primary")
-        self.wk_stop = QPushButton("천천히 멈추기")
-        self.wk_stop.setToolTip("진폭을 한 주기에 걸쳐 줄이고 처음 자세로 돌아갑니다 (비상시에는 Esc)")
-        self.wk_open = QPushButton("기록 폴더 열기")
-        self.wk_open.setToolTip(str(LOG_DIR))
-        row.addWidget(self.wk_start)
-        row.addWidget(self.wk_stop)
-        row.addStretch(1)
-        row.addWidget(self.wk_open)
-        v.addLayout(row)
-        self.wk_status = _label("", None)
-        self.wk_status.setWordWrap(True)
-        self.wk_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        v.addWidget(self.wk_status)
-        d = WalkParams()
-        g = QGridLayout()
-        g.setHorizontalSpacing(8)
-        g.setVerticalSpacing(4)
-
-        def spin(lo, hi, val, step, suffix, decimals=1, tip=None):
-            s = QDoubleSpinBox()
-            s.setRange(lo, hi)
-            s.setDecimals(decimals)
-            s.setSingleStep(step)
-            s.setValue(val)
-            s.setSuffix(suffix)
-            if tip:
-                s.setToolTip(tip)
-            return s
-
-        self.wk_cadence = spin(30, 80, d.steps_per_min, 5, " 걸음/분", 0,
-                               "1분에 몇 걸음 (한 발 = 한 걸음). 다리가 얼마나 빨리 움직이는지를 정합니다. 걷는 중에도 바꿀 수 있음")
-        self.wk_scale = spin(10, 130, d.scale * 100, 10, " %", 0,
-                             "보폭·발 높이·좌우·발목 동작에 곱하는 배율. 걷는 중에도 바꿀 수 있음")
-        self.wk_stride = spin(2, 16, d.stride_cm, 1, " cm", 1, "디딤 동안 발이 엉덩이 아래에서 앞→뒤로 미끄러지는 거리")
-        self.wk_lift = spin(0, 6, d.lift_cm, 0.5, " cm", 1, "흔듦 구간에 발을 드는 높이 (클수록 무릎을 높이 듦)")
-        self.wk_crouch = spin(15, 40, d.crouch_deg, 1, " °", 0,
-                              "기본 자세의 무릎 굽힘. 클수록 무릎을 굽힌 채 걷고, 보폭·발 높이 여유가 커짐")
-        self.wk_duty = spin(55, 75, d.duty * 100, 5, " %", 0,
-                            "한 다리가 땅을 딛는 시간 비율. 50%보다 크면 두 발이 같이 딛는 구간이 생김 (클수록 차분)")
-        self.wk_ankle = spin(0, 1, d.ankle_use, 0.1, "", 2, "0: 발바닥 늘 평평 / 1: 뒤꿈치 착지·발끝 밀기를 크게")
-        self.wk_sway = spin(0, 6, d.sway_deg, 0.5, " °", 1, "고관절 롤 ± (디딤 다리 쪽으로, 두 다리 같은 쪽). 발목 롤이 발바닥을 되돌림")
-        self.wk_dur = spin(0, 600, d.duration_s, 5, " s", 0, "걷는 시간. 0이면 '천천히 멈추기'를 누를 때까지")
-        self.wk_relax = QCheckBox("끝나면 처음 자세로 돌아와 모두 힘 풀기")
-        self.wk_relax.setChecked(d.end_relax)
-        self.wk_relax.setToolTip("끄면 처음 자세로 돌아온 뒤 토크를 켠 채 유지합니다")
-        rows = [("걸음 속도", self.wk_cadence, "진폭 배율", self.wk_scale),
-                ("보폭", self.wk_stride, "발 들기 높이", self.wk_lift),
-                ("무릎 기본 굽힘", self.wk_crouch, "디딤 비율", self.wk_duty),
-                ("발목 쓰기", self.wk_ankle, "좌우 흔들기 ±", self.wk_sway),
-                ("걷는 시간 (0 = 계속)", self.wk_dur, None, None)]
-        for r, (l1, w1, l2, w2) in enumerate(rows):
-            g.addWidget(_label(l1, "muted"), r, 0)
-            g.addWidget(w1, r, 1)
-            if w2 is not None:
-                g.addWidget(_label(l2, "muted"), r, 2)
-                g.addWidget(w2, r, 3)
-        g.addWidget(self.wk_relax, len(rows) - 1, 2, 1, 2)
-        g.setColumnStretch(1, 1)
-        g.setColumnStretch(3, 1)
-        v.addLayout(g)
-        self.wk_preview = _label("", None)
-        self.wk_preview.setWordWrap(True)
-        v.addWidget(self.wk_preview)
-        intro = _label("하네스에 매단 로봇이 \"저벅저벅\" 걷는 동작을 합니다 (규칙 기반, 시뮬도 같은 목표). 발목 위치 궤적을 정하고 "
-                       "역기구학으로 관절 각도를 구합니다: 디딤 구간에는 발이 땅에 붙은 듯 뒤로 미끄러지고, 흔듦 구간에는 발을 "
-                       "들어 앞으로 옮겨 내려놓습니다. 시작 → 토크 켜기 → 준비 자세 → 걷기 → 정한 시간 또는 '천천히 멈추기' → "
-                       "처음 자세 → 힘 풀기. 보호 정지·응답 끊김이 한 관절이라도 생기면 바로 모두 힘을 풉니다. "
-                       "관절 목표는 시뮬 기준이고, 실물에는 설정 파일의 방향·영점으로 바꿔 보냅니다. "
-                       "매 실행은 MotorTestGUI/logs/에 자동 기록됩니다.", "muted")
-        intro.setWordWrap(True)
-        v.addWidget(intro)
-        v.addStretch(1)
-
-        self.wk_start.clicked.connect(self._walk_start)
-        self.wk_stop.clicked.connect(lambda: self._do(self.app.walk.stop))
-        self.wk_open.clicked.connect(lambda: open_folder(self.app.walk.last_dir or LOG_DIR))
-        self.wk_cadence.valueChanged.connect(self._walk_live)
-        self.wk_scale.valueChanged.connect(self._walk_live)
-        for s in (self.wk_cadence, self.wk_scale, self.wk_stride, self.wk_lift, self.wk_crouch, self.wk_duty,
-                  self.wk_ankle, self.wk_sway):
-            s.valueChanged.connect(self._walk_preview)
-        self._walk_preview()
-        return w
-
-    def _walk_params(self):
-        return WalkParams(steps_per_min=self.wk_cadence.value(), stride_cm=self.wk_stride.value(),
-                          lift_cm=self.wk_lift.value(), crouch_deg=self.wk_crouch.value(),
-                          duty=self.wk_duty.value() / 100.0, ankle_use=self.wk_ankle.value(),
-                          sway_deg=self.wk_sway.value(), duration_s=self.wk_dur.value(),
-                          scale=self.wk_scale.value() / 100.0, end_relax=self.wk_relax.isChecked())
-
-    def _walk_preview(self, _=None):
-        """설정을 바꿀 때마다 한 주기를 미리 계산해 속도·범위를 보여 줌."""
-        wk = self.app.walk
-        p = self._walk_params()
-        r = wk.preview(p)
-        if r is None:
-            self.wk_preview.setText("")
-            return
-        pv, pj = r["peak_vel"]
-        col = C["critical"] if pv > WALK_MAX_DPS else C["warning"] if pv > WALK_WARN_DPS else C["ink2"]
-        text = (f"한 주기 {r['period']:.2f} s (왼발·오른발) · 가상 보행 속도 {r['speed_mps']:.2f} m/s "
-                f"({r['speed_mps'] * 3.6:.2f} km/h) · <span style='color:{col}'>관절 최고 속도 {pv:.0f}°/s "
-                f"({self.app.cfg.joint(pj).short})</span>")
-        probs = wk.check_params(p)
-        if probs:
-            text += f"<br><span style='color:{C['critical']}'>⚠ " + "<br>⚠ ".join(probs) + "</span>"
-        elif r["clipped"]:
-            text += (f"<br><span style='color:{C['warning']}'>관절 범위 끝에서 눌림: "
-                     + ", ".join(self.app.cfg.joint(n).short for n in r["clipped"]) + "</span>")
-        self.wk_preview.setText(text)
-
-    def _walk_live(self, _=None):
-        wk = self.app.walk
-        if not wk.active:
-            return
-        err = wk.set_live(steps_per_min=self.wk_cadence.value(), scale=self.wk_scale.value() / 100.0)
-        if err:
-            self._show(err, True)
-            for s, val in ((self.wk_cadence, wk.params.steps_per_min), (self.wk_scale, wk.params.scale * 100)):
-                s.blockSignals(True)
-                s.setValue(val)
-                s.blockSignals(False)
-            self._walk_preview()
-
-    def _walk_start(self):
-        app = self.app
-        real = app.send_real and app.link.connected
-        p = self._walk_params()
-        probs = app.walk.preflight(real) + app.walk.check_params(p)
-        if probs:
-            self._show("보행 테스트를 시작할 수 없습니다: " + " / ".join(probs), True)
-            return
-        dur = "멈출 때까지" if p.duration_s <= 0 else f"{p.duration_s:g} s"
-        summary = (f"걸음 속도 {p.steps_per_min:g} 걸음/분 (주기 {p.period_s:.2f} s) · 보폭 {p.stride_cm * p.scale:.1f} cm · "
-                   f"발 들기 {p.lift_cm * p.scale:.1f} cm · 무릎 기본 {p.crouch_deg:g}° · 걷는 시간 {dur}")
-        if real:
-            notes = app.walk.notes(True)
-            r = QMessageBox.warning(
-                self, "보행 테스트 시작",
-                "실물 로봇 12개 관절의 토크를 켜고 보행 동작을 시작합니다.\n\n"
-                "  • 로봇이 하네스에 매달려 있고, 발이 바닥·받침대에 닿지 않습니까?\n"
-                "  • 다리가 움직이는 범위 안에 사람·물건·케이블이 없습니까?\n"
-                "  • 전원 스위치가 손 닿는 곳에 있습니까?\n\n"
-                "비상시: Esc 또는 빨간 '모두 힘 풀기' = 즉시 멈추고 모든 관절 힘 풀기\n"
-                "(다리가 중력으로 떨어집니다).\n\n" + summary + "\n\n"
-                "관절 방향 (설정 파일, 12개 모두 실물로 확인함):\n" + app.walk.directions_text()
-                + ("\n\n⚠ " + "\n⚠ ".join(notes) if notes else ""),
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if r != QMessageBox.Yes:
-                return
-        err = app.walk.start(p, real)
-        if err:
-            self._show(err, True)
-            return
-        self._show(("보행 테스트 시작: 토크 켜기 → 준비 자세 → 걷기. " if real else
-                    "실물 없이 시뮬에서만 보행 동작을 시작합니다. ") + f"기록: logs/{app.walk.last_dir.name}", False)
-
-    def _refresh_walk(self, connected):
-        app = self.app
-        wk = app.walk
-        t = app.now()
-        active = wk.active
-        real = app.send_real and connected
-        self.wk_start.setEnabled(not active)
-        self.wk_stop.setEnabled(active)
-        for s in (self.wk_stride, self.wk_lift, self.wk_crouch, self.wk_duty, self.wk_ankle, self.wk_sway,
-                  self.wk_dur, self.wk_relax):
-            s.setEnabled(not active)
-        st = wk.stage(t)
-        if wk.state == "idle":
-            col = C["muted"]
-        elif active:
-            col = C["real"]
-        elif wk.state == "done":
-            col = C["good"]
-        else:
-            col = C["critical"]
-        lines = [f"<span style='color:{col}'>●</span> <b>{STAGE_KO.get(st, st)}</b>"
-                 + (f" ({'실물 + 시뮬' if wk.real else '시뮬만'})" if wk.state != "idle" else "")]
-        if active or wk.state == "idle":
-            lines[0] += (f"  <span style='color:{C['serious']}'><b>비상: Esc</b> 또는 빨간 버튼 = 즉시 모두 힘 풀기"
-                         "</span>")
-        if wk.state in ("running", "done", "aborted") and wk.plan is not None:
-            info = f"걸은 시간 {wk.walked_s(t):.1f} s · {wk.cycles(t):.1f} 주기"
-            if active and wk.plan.kind == "gait":
-                info += f" · 진폭 {wk.plan.amp(t) * 100:.0f}%"
-            lines.append(info)
-        if wk.logger is not None and wk.real:
-            e, ej = wk.logger.live["max_err"]
-            i, ij = wk.logger.live["max_iq"]
-            if ej or ij:
-                lines.append(f"최대 추종 오차 {e:.1f}° ({ej}) · 최대 |Iq| {i:.1f} A ({ij}) "
-                             f"<span style='color:{C['muted']}'>— 보호 정지 {app.cfg.guard_err_deg:g}° / "
-                             f"{app.cfg.guard_current_a:g} A</span>")
-        if wk.state == "aborted":
-            lines.append(f"<span style='color:{C['critical']}'>중단 이유: {wk.reason}</span>")
-        if wk.last_dir is not None:
-            lines.append(f"<span style='color:{C['muted']}'>기록: logs/{wk.last_dir.name}"
-                         f"{' (기록 중)' if wk.logger and not wk.logger.closed else ''}</span>")
-        if not active:
-            if real:
-                probs = wk.preflight(True)
-                notes = wk.notes(True)
-                lines.append(f"시작하면: <b>실물 12개 관절 + 시뮬</b>" + (
-                    "" if not probs else f"<br><span style='color:{C['warning']}'>⚠ " + "<br>⚠ ".join(probs)
-                    + "</span>") + (
-                    "" if not notes else f"<br><span style='color:{C['muted']}'>※ " + "<br>※ ".join(notes)
-                    + "</span>"))
-            else:
-                lines.append("시작하면: <b>시뮬만</b> (실물이 연결되지 않았거나 '명령' 탭의 '실물에 보내기'가 꺼짐)")
-        self.wk_status.setText("<br>".join(lines))
-
     # ------------------------------------------------------------------ 정책 보행 탭
     def _build_policy_tab(self):
         w = QWidget()
@@ -1555,14 +1335,29 @@ class JointPanel(QWidget):
 
     def _refresh_policy(self):
         pw = self.app.policy
-        st = pw.state
+        if self.pw_policy.currentData() != pw.policy_name:     # '서기·회전' 탭이 real_clamp12로 바꿨을 수 있음
+            i = self.pw_policy.findData(pw.policy_name)
+            if i >= 0:
+                self.pw_policy.blockSignals(True)
+                self.pw_policy.setCurrentIndex(i)
+                self.pw_policy.blockSignals(False)
+                self._pw_sync_policy()
+        other = pw.kind == "standturn"                       # '서기·회전' 탭의 실행 (상태는 그 탭에서)
+        st = "idle" if other and pw.state in ("stopped", "error") else pw.state
         active = pw.active
         self.pw_start.setEnabled(not active)
-        self.pw_floor.setEnabled(st == "hold")
-        self.pw_stand.setEnabled(st == "walk")
+        self.pw_floor.setEnabled(st == "hold" and not other)
+        self.pw_stand.setEnabled(st == "walk" and not other)
         self.pw_stop.setEnabled(active)
         self.pw_torque.setEnabled(not active and not pw.trained_clamp)
         self.pw_policy.setEnabled(not active)
+        for b in self.pw_quick + [self.pw_vx]:
+            b.setEnabled(not (active and other))
+        if active and other:
+            self.pw_status.setText(f"<span style='color:{C['warning']}'>'서기·회전' 탭에서 실행 중입니다 "
+                                   f"({pw.policy_name} + {pw.turn_name}). 상태와 명령은 그 탭에서 봅니다.</span> "
+                                   f"<span style='color:{C['serious']}'><b>비상: Esc</b></span>")
+            return
         col = {"walk": C["real"], "hold": C["good"], "ramp": C["warning"], "starting": C["warning"], "stand": C["warning"],
                "stopped": C["muted"], "error": C["critical"]}.get(st, C["muted"])
         s = pw.status
@@ -1609,7 +1404,7 @@ class JointPanel(QWidget):
         if st in ("stopped", "error") and pw.reason:
             lines.append(f"<span style='color:{C['critical'] if st == 'error' else C['ink2']}'>"
                          f"{'멈춘 이유' if st == 'stopped' else '이유'}: {pw.reason}</span>")
-        if pw.fetch_note:
+        if pw.fetch_note and not other:
             lines.append(f"<span style='color:{C['muted']}'>{pw.fetch_note}</span>")
         if not active:
             probs = pw.preflight()
@@ -1940,8 +1735,8 @@ class JointPanel(QWidget):
         if self.send_real.isChecked() != app.send_real:
             self.send_real.setChecked(app.send_real)
         self._refresh_sweep(connected, use_real)
-        self._refresh_walk(connected)
         self._refresh_policy()
+        self.st_tab.refresh()
         self._refresh_imu()
         if app.walk.active or app.policy.active:     # 보행 중에는 관절별 명령·영점 변경을 막음 ('힘 풀기'는 그대로 → 중단)
             for b in [self.btn_on, self.btn_clear, self.rel_go, self.abs_go, self.abs_zero, self.zero_btn,

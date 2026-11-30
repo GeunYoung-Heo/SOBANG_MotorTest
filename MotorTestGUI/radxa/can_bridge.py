@@ -25,9 +25,11 @@ CAN 장치:
   5 LOG      →GUI    UTF-8 글
   6 IMU      →GUI    JSON 한 줄 (imu_reader.py 출력, 표본은 약 50 Hz로 솎음. 끝나면 {"type": "exit", ...})
   7 IMU_CMD  GUI→    JSON {"cmd": "start", "opts": {sensor, bus, port, baud, axes, out_hz}} 또는 {"cmd": "stop"}
-  8 POLICY_CMD GUI→  JSON {"cmd": "start", policy, joints, torque_clamp, limit_nm, tilt_limit_deg, command, log_name}
-                     / "floor" / "command" (v) / "stand" (정책 끄고 서기 자세 유지) / "stop"
-  9 POLICY   →GUI    JSON (started: Radxa가 정한 정책·한계, status 10 Hz, stopped, error)
+  8 POLICY_CMD GUI→  JSON {"cmd": "start", policy, turn_policy(서기·회전, 없으면 정책 하나), joints, torque_clamp,
+                      limit_nm, tilt_limit_deg, command, log_name}
+                     / "floor" (v: 켜는 순간의 명령, 없으면 그대로) / "command" (v) / "stand" (정책 끄고 서기 자세 유지)
+                     / "stop"
+  9 POLICY   →GUI    JSON (started: Radxa가 정한 정책·한계, status 10 Hz (mode: 지금 도는 정책 walk/turn), stopped, error)
   INFO의 policy: {files, missing, policies: [{name, torque_clamp_nm}]} (Radxa ~/motor_bridge/policies/에 있는 정책)
 
 IMU: GUI가 IMU_CMD start를 보내면 같은 폴더의 imu_reader.py를 별도 프로세스로 띄운다 (BMI088이면 numpy·smbus2가
@@ -52,7 +54,7 @@ import threading
 import time
 from collections import deque
 
-VERSION = "2026-11-25"
+VERSION = "2026-11-30"
 CANABLE_IDS = {("16d0", "117e")}
 SLCAN_BITRATE = {10000: b"0", 20000: b"1", 50000: b"2", 100000: b"3", 125000: b"4", 250000: b"5",
                  500000: b"6", 750000: b"7", 1000000: b"8"}
@@ -420,6 +422,8 @@ class Bridge:
                     raise RuntimeError("Radxa에 정책 파일이 없습니다 (~/motor_bridge/policies/, 끊고 다시 연결)")
                 try:
                     walk_policy.policy_dir(str(d.get("policy") or walk_policy.DEFAULT_POLICY))
+                    if d.get("turn_policy"):
+                        walk_policy.policy_dir(str(d["turn_policy"]))
                 except ValueError as e:
                     raise RuntimeError(str(e)) from None
                 if self.policy_active():
@@ -438,6 +442,10 @@ class Bridge:
                     return
                 raise RuntimeError("정책 보행 중이 아닙니다")
             elif cmd == "floor":
+                v = d.get("v")                   # 서기·회전: 정책을 켜는 순간의 명령 (0 = 서기), floor_ev 전에 넣음
+                if isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) and math.isfinite(x)
+                                                               for x in v):
+                    p.command = [float(x) for x in v]
                 p.stand_ev.clear()
                 p.floor_ev.set()
                 self.policy_report({"type": "floor"})

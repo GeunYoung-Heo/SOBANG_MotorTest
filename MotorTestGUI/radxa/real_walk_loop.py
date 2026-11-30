@@ -12,11 +12,14 @@ io must provide (positions in motor turns, policy joint order of policy.yaml):
 imu: Bmi088Imu (robot/bmi088.py) after is_calibrated, or anything with quaternion (w, x, y, z) and
 angular_velocity (deg/s) in the base frame.
 
-MotorTestGUI copy (RL repo 5be5fd2) + one addition, 2026-11-25: stand_requested(). When it returns True while the
-policy runs, the policy stops, the targets move in STAND_STEPS from the measured pose to the standing pose and the
-drivers' PD holds it ("hold" again; floor_ready() starts the policy again with policy.reset()). The tilt stop stays
-on in that return ramp and the hold after it (the robot is on the floor). The log marks the return ramp as state 0.
-With the default stand_requested this file behaves exactly like the RL repo's.
+MotorTestGUI copy (RL repo 487d7f7) + two additions (2026-11-25, 2026-11-30); with their defaults this file behaves
+exactly like the RL repo's:
+  stand_requested()  When it returns True while the policy runs, the policy stops, the targets move in STAND_STEPS from
+                     the measured pose to the standing pose and the drivers' PD holds it ("hold" again; floor_ready()
+                     starts the policy again with policy.reset()). The tilt stop stays on in that return ramp and the
+                     hold after it (the robot is on the floor). The log marks the return ramp as state 0.
+  policy_created(p)  Called once with the policy object (RealWalkPolicy or SwitchingWalkPolicy), so the caller can
+                     show which policy runs (p.mode) while the loop goes on. Read only; the loop does not change.
 """
 
 import time
@@ -24,7 +27,7 @@ import time
 import numpy as np
 
 try:  # real_walk.py copied next to this file
-    from real_walk import RealWalkPolicy, projected_gravity, stand_targets, tilt_deg
+    from real_walk import RealWalkPolicy, SwitchingWalkPolicy, projected_gravity, stand_targets, tilt_deg
 except ImportError:  # repository layout: load policy/real_walk.py by path (the package need not be installed)
     import importlib.util
     import os
@@ -34,6 +37,7 @@ except ImportError:  # repository layout: load policy/real_walk.py by path (the 
     _real_walk = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_real_walk)
     RealWalkPolicy, projected_gravity = _real_walk.RealWalkPolicy, _real_walk.projected_gravity
+    SwitchingWalkPolicy = _real_walk.SwitchingWalkPolicy
     stand_targets, tilt_deg = _real_walk.stand_targets, _real_walk.tilt_deg
 
 PERIOD = 0.02  # s, policy_dt
@@ -45,15 +49,19 @@ STAND_STEPS = 50  # MotorTestGUI: 1 s from the walking pose back to the standing
 
 def run_walk_test(io, imu, joint_map, get_command, floor_ready, log_path="real_walk_log.npz",
                   policy_dir="policies/real_walk", stop_requested=lambda: False, tilt_limit_deg=TILT_LIMIT_DEG,
-                  stand_requested=lambda: False):
+                  turn_policy_dir=None, stand_requested=lambda: False, policy_created=lambda policy: None):
     """Run the test until stop_requested(), a safety stop or Ctrl-C; then all axes go IDLE and the log is saved.
+
+    turn_policy_dir (e.g. "policies/real_clamp12_turn"): turn in place with it, policy_dir stands and walks
+    (SwitchingWalkPolicy); the log then has the mode of each step (0 walk, 1 turn).
 
     get_command() -> (vx m/s, vy m/s, wz rad/s), called every policy step (0 at first; clipped to the training ranges).
     floor_ready() -> True once the operator has lowered the robot onto the floor; the policy starts at that step.
     """
-    policy = RealWalkPolicy(policy_dir)
+    policy = RealWalkPolicy(policy_dir) if turn_policy_dir is None else SwitchingWalkPolicy(policy_dir, turn_policy_dir)
+    policy_created(policy)  # MotorTestGUI: live status (which policy runs)
     log = {key: [] for key in ("time", "state", "command", "observation", "action", "target", "pos_turns",
-                               "vel_turns", "quat", "gyro", "loop_ms")}
+                               "vel_turns", "quat", "gyro", "loop_ms", "mode")}
     reason = "stop requested"
     turns, _ = io.read_joints()
     io.send_targets(turns)  # hold the current pose so enabling does not jump
@@ -113,6 +121,7 @@ def run_walk_test(io, imu, joint_map, get_command, floor_ready, log_path="real_w
             log["quat"].append(quat)
             log["gyro"].append(gyro)
             log["loop_ms"].append(1000.0 * (time.perf_counter() - cycle_start))
+            log["mode"].append(1 if getattr(policy, "mode", "walk") == "turn" and state == "walk" else 0)
 
             next_time += PERIOD
             delay = next_time - time.perf_counter()

@@ -18,8 +18,11 @@ Observation (45 values, the policy group of Velocity-ASMR-Biped-Real-v0):
     33-44  previous action (clipped, before scaling); zeros when the policy starts
 Action (12): joint target = standing pose + 0.25 * clip(action, -20, 20).
 
+Stand and turn (11-29): SwitchingWalkPolicy runs policies/real_clamp12 to stand and walk and policies/real_clamp12_turn
+to turn in place (slow aiming down to 0.1 rad/s), with the same step() interface; see its docstring for the rule.
+
 Usage:
-    policy = RealWalkPolicy("policies/real_walk")
+    policy = RealWalkPolicy("policies/real_walk")   # or SwitchingWalkPolicy("policies/real_clamp12", "policies/real_clamp12_turn")
     for target in stand_targets(q_now, policy.standing_pose, 200):   # 4 s ramp to the standing pose
         send(target); wait 20 ms
     policy.reset()
@@ -129,3 +132,79 @@ class RealWalkPolicy:
         self.last_action[:] = self.session.run(None, {self.input_name: self.observation_buffer})[0][0]
         self.prev_actions[:] = np.clip(self.last_action, *self.action_limits)
         return self.standing_pose + self.action_scale * self.prev_actions
+
+
+class SwitchingWalkPolicy:
+    """Two policies behind the RealWalkPolicy interface: walk_dir stands and walks, turn_dir turns in place.
+
+    Rule, checked every step on the clipped command:
+        turn-only command (|vx|, |vy| < MIN_LINEAR and |wz| >= MIN_TURN)  -> turn policy
+        in turn mode: a linear command                                    -> walk policy at once
+        in turn mode: command zero (|wz| < MIN_TURN, no linear) for HOLD_S -> walk policy
+    The turn policy holds the heading for about 1.5 s after a stop (its training); the walk policy stands still
+    without stepping. At a switch the new policy gets the old one's previous action, so its observation goes on
+    smoothly. Checked in MuJoCo with the real-robot effects (scripts/sim2sim/eval_stand_turn_switch.py): no fall in
+    90 runs, slow yaw 0.1 and 0.2 rad/s tracked, but after a left turn the torso turns back 6-10 deg over the 6 s after
+    the stop (right turns 1-5 deg), when the walk policy untwists the hips.
+    """
+
+    MIN_LINEAR = 0.01  # m/s
+    MIN_TURN = 0.05  # rad/s
+    HOLD_S = 1.5
+
+    def __init__(self, walk_dir: str = "policies/real_clamp12", turn_dir: str = "policies/real_clamp12_turn"):
+        self.walk, self.turn = RealWalkPolicy(walk_dir), RealWalkPolicy(turn_dir)
+        for key in ("joint_names", "action_scale", "action_limits", "policy_dt"):
+            if getattr(self.walk, key) != getattr(self.turn, key):
+                raise ValueError(f"{walk_dir} and {turn_dir} differ in {key}")
+        if not np.array_equal(self.walk.standing_pose, self.turn.standing_pose):
+            raise ValueError(f"{walk_dir} and {turn_dir} differ in the standing pose")
+        self.joint_names, self.standing_pose = self.walk.joint_names, self.walk.standing_pose
+        self.action_scale, self.action_limits, self.policy_dt = (
+            self.walk.action_scale, self.walk.action_limits, self.walk.policy_dt)
+        self.mode, self.zero_time, self.switched = "walk", 0.0, False
+
+    @property
+    def active(self) -> RealWalkPolicy:
+        return self.turn if self.mode == "turn" else self.walk
+
+    @property
+    def observation_buffer(self) -> np.ndarray:
+        return self.active.observation_buffer
+
+    @property
+    def last_action(self) -> np.ndarray:
+        return self.active.last_action
+
+    @property
+    def prev_actions(self) -> np.ndarray:
+        return self.active.prev_actions
+
+    def reset(self):
+        """Call right before the first step; starts with the walk policy."""
+        self.walk.reset()
+        self.turn.reset()
+        self.mode, self.zero_time, self.switched = "walk", 0.0, False
+
+    def select(self, command) -> str:
+        """Applies the rule for this step's command; returns the mode ("walk" or "turn"). Called by step()."""
+        vx, vy, wz = np.clip(np.asarray(command, dtype=np.float32), -COMMAND_LIMITS, COMMAND_LIMITS)
+        linear = abs(vx) >= self.MIN_LINEAR or abs(vy) >= self.MIN_LINEAR
+        turning = abs(wz) >= self.MIN_TURN
+        self.zero_time = 0.0 if (linear or turning) else self.zero_time + self.policy_dt
+        new = self.mode
+        if turning and not linear:
+            new = "turn"
+        elif self.mode == "turn" and (linear or self.zero_time >= self.HOLD_S - 1e-6):
+            new = "walk"
+        self.switched = new != self.mode
+        if self.switched:
+            source, target = (self.walk, self.turn) if new == "turn" else (self.turn, self.walk)
+            target.prev_actions[:] = source.prev_actions
+            self.mode = new
+        return self.mode
+
+    def step(self, command, base_ang_vel, gravity, joint_pos, joint_vel) -> np.ndarray:
+        """As RealWalkPolicy.step, with the policy chosen by the rule; self.mode tells which one ran."""
+        self.select(command)
+        return self.active.step(command, base_ang_vel, gravity, joint_pos, joint_vel)

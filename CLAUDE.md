@@ -106,4 +106,8 @@ scp radxa:/etc/os-release .
 - 2026-11-25: RL 세션이 `real_clamp12` / `real_clamp9` / `real_clamp6`을 학습했다 (RL 레포 5be5fd2). Radxa 목표 자르기를 학습에 넣었고, 한계는 각 `policy.yaml`의 `torque_clamp_nm` 값이다.
   - 파일은 `MotorTestGUI/radxa/policies/`에 두었다. GUI 탭 맨 위 드롭다운에서 고르고, 연결할 때 Radxa에 복사된다.
   - 안전 기준도 RL 절차서대로 바꿨다: 기울기 정지 30°, 추종 오차 30°·0.5 s(자른 목표 기준), Vbus 21.5 V 미만이면 GUI가 멈춤, 정책 켜기 직전 IMU 앞 숙임 2°.
-  - 노트북에서 정책 4개를 점검했고 PC 통합 시험 32/32를 통과했다. Radxa에서의 `python3 walk_policy.py` 점검은 아직 하지 않았다.
+  - 노트북에서 정책 4개를 점검했고 PC 통합 시험 32/32를 통과했다. 같은 날 현장에서 Radxa 점검도 ALL OK (한 스텝 0.72–0.77 ms).
+- 2026-11-30: RL 세션이 제자리 회전 정책 `real_clamp12_turn`과 정책 전환(`SwitchingWalkPolicy`)을 올렸다 (RL 레포 487d7f7, DEPLOY.md 15절). 서기·보행은 `real_clamp12`, 회전만 하는 명령이면 `real_clamp12_turn`.
+  - GUI에 **서기·회전** 탭을 만들었다: 보행(W)·서기(S)·왼쪽 회전(A)·오른쪽 회전(D) 버튼. 사용법은 `MotorTestGUI/README.md` 13절.
+  - `radxa/real_walk.py`는 487d7f7 그대로다. `real_walk_loop.py`는 487d7f7에 우리 것 두 가지(`stand_requested`, `policy_created`)를 더했다.
+  - PC 시험 29/29 (11-25 시험 32/32, 12/12도 다시 통과). Radxa에 새 파일을 복사하고 `python3 walk_policy.py`로 점검했다: 다섯 정책 OK, `switch rule: OK`. 실물로는 아직 돌리지 않았다.

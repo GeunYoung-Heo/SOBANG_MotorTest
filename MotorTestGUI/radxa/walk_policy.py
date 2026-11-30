@@ -12,6 +12,10 @@ run_walk_test()가 요구하는 것을 중계 위에 구현한다:
 
 정책: policies/<이름>/policy.onnx + policy.yaml. GUI가 start에 이름을 넣어 고른다 (2026-11-25: real_clamp12 / 9 / 6,
 11-24 real_walk). 관측·행동·관절 순서·서기 자세는 모두 같고, 바뀌는 것은 정책 파일과 자르기 한계뿐이다.
+서기·회전 (2026-11-30, RL 487d7f7): start에 turn_policy(real_clamp12_turn)도 넣으면 RL 세션의 SwitchingWalkPolicy로
+돈다. 서기·보행은 policy(real_clamp12), 회전만 하는 명령(|vx|, |vy| < 0.01, |wz| ≥ 0.05)이면 turn_policy, 회전 중
+선속도 명령이 오거나 명령 0이 1.5 s 이어지면 다시 policy. 두 정책은 관절 순서·서기 자세·자르기 한계가 같아야 한다.
+상태(10 Hz)의 mode = 지금 도는 정책 ("walk" / "turn"), 기록 npz의 mode 열 = 0 walk, 1 turn.
 
 토크 한계 (목표 자르기, 2026-11-24): ODrive 0.5.1 CAN은 전류 한계를 바꾸지 못한다 (0x00F는 vel_limit만, 실측으로
 Iq 명령이 18.00 A까지 나옴). 그래서 보내기 직전에 관절마다 목표를 자른다: 드라이버 PD 토크
@@ -362,6 +366,17 @@ class PolicyRun:
         order = list(pcfg["joints"])
         if [j["name"] for j in joints] != order:
             raise ValueError(f"관절 순서가 policy.yaml과 다릅니다: {[j['name'] for j in joints]}")
+        # 서기·회전 (11-30): 회전 정책. 자르기 한계는 아래에서 policy 값 하나로 쓰므로 두 정책이 같아야 한다
+        self.turn_name = str(opts["turn_policy"]) if opts.get("turn_policy") else None
+        self.turn_dir = None
+        if self.turn_name is not None:
+            self.turn_dir = policy_dir(self.turn_name)
+            with open(os.path.join(self.turn_dir, "policy.yaml")) as f:
+                tcfg = yaml.safe_load(f)
+            for key in ("joints", "default_joint_positions", "joint_kp", "joint_kd", "torque_clamp_nm", "action_scale"):
+                if tcfg.get(key) != pcfg.get(key):
+                    raise ValueError(f"{self.turn_name}의 {key}가 {self.policy_name}과 다릅니다 (같이 돌릴 수 없음)")
+        self.policy_obj = None                   # run_walk_test가 만든 정책 (policy_created), 상태의 mode를 읽음
         self.joint_map = real_walk.JointMap([float(j["sign"]) for j in joints],
                                             [float(j["zero_turns"]) for j in joints])
         self.stop_ev = threading.Event()
@@ -417,6 +432,13 @@ class PolicyRun:
         self.phase = "stand"
         return True
 
+    def _policy_created(self, policy):
+        self.policy_obj = policy
+
+    def mode(self):
+        """지금 도는 정책: "turn" (회전 정책) / "walk" (서기·보행 정책, 정책이 하나면 늘 이것)."""
+        return str(getattr(self.policy_obj, "mode", "walk"))
+
     def start(self):
         self.thread.start()
         threading.Thread(target=self._status_loop, daemon=True, name="policy-status").start()
@@ -436,7 +458,8 @@ class PolicyRun:
             reason = self.loop.run_walk_test(self.io, self.imu, self.joint_map, get_command=self._get_command,
                                              floor_ready=self._floor_ready, log_path=self.log_path,
                                              policy_dir=self.policy_dir, stop_requested=self.stop_ev.is_set,
-                                             tilt_limit_deg=self.tilt_limit, stand_requested=self._stand_requested)
+                                             tilt_limit_deg=self.tilt_limit, stand_requested=self._stand_requested,
+                                             turn_policy_dir=self.turn_dir, policy_created=self._policy_created)
         except Exception as e:  # noqa: BLE001 - 시작 실패 등도 GUI에 알리고 힘을 푼다
             reason = f"오류: {type(e).__name__}: {e}"
             self.io.idle()
@@ -454,12 +477,14 @@ class PolicyRun:
             self.report({"type": "stopped", "reason": reason, "log": self.log_path if size else None,
                          "log_size": size, "io_log": self.io_log_path if io_ok else None,
                          "clamp_cycles": self.io.clamp_cycles, "sent": self.io.n_sent, "policy": self.policy_name,
+                         "turn_policy": self.turn_name,
                          "track_err_max_deg": round(math.degrees(self.io.track_err_max), 1)})
 
     def describe(self):
         """GUI에 'started'로 알리는 실제 설정 (Radxa가 정한 값)."""
         io = self.io
-        return {"policy": self.policy_name, "torque_clamp": io.torque_clamp, "limit_nm": io.limit_nm,
+        return {"policy": self.policy_name, "turn_policy": self.turn_name,
+                "torque_clamp": io.torque_clamp, "limit_nm": io.limit_nm,
                 "trained_clamp": self.trained_clamp, "tilt_limit_deg": self.tilt_limit,
                 "track_limit_deg": round(math.degrees(io.track_limit), 3), "track_time_s": io.track_time_s}
 
@@ -474,7 +499,7 @@ class PolicyRun:
                          "ramp": min(1.0, io.n_sent / self.loop.RAMP_STEPS),
                          "read_ms": round(io.last_read_ms, 2), "period_ms": round(io.last_period_ms, 2),
                          "tilt": round(self.real_walk.tilt_deg(g), 2), "imu_age_ms": round(1000 * min(self.imu.age(), 9.9), 1),
-                         "command": [round(c, 3) for c in self.command], "target_q": q,
+                         "command": [round(c, 3) for c in self.command], "target_q": q, "mode": self.mode(),
                          "torque_clamp": io.torque_clamp, "limit_nm": io.limit_nm, "clamped_joints": io.last_clamped,
                          "clamp_frac": round(io.clamp_cycles / max(1, io.n_sent), 3),
                          "track_err_deg": round(math.degrees(float(io.track_err.max())), 1),
@@ -519,6 +544,28 @@ def check_policy(name=DEFAULT_POLICY):
             "step_ms_median": round(float(np.median(times)), 3), "step_ms_p99": round(float(np.percentile(times, 99)), 3)}
 
 
+def check_switch(walk="real_clamp12", turn="real_clamp12_turn"):
+    """서기·회전 전환 규칙 점검 (RL 세션 test_real_walk_policy.py --turn_policy_dir와 같은 명령 순서). (ok, 줄 목록)."""
+    import numpy as np
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import real_walk
+    sw = real_walk.SwitchingWalkPolicy(policy_dir(walk), policy_dir(turn))
+    sw.reset()
+    gravity = real_walk.projected_gravity([1.0, 0, 0, 0])
+    hold = int(round(sw.HOLD_S / sw.policy_dt))
+    plan = [((0.0, 0.0, 0.0), 10, "walk"), ((0.0, 0.0, 0.1), 1, "turn"), ((0.0, 0.0, 0.1), 50, "turn"),
+            ((0.0, 0.0, 0.0), hold - 1, "turn"), ((0.0, 0.0, 0.0), 1, "walk"), ((0.0, 0.0, -0.2), 20, "turn"),
+            ((0.2, 0.0, 0.0), 1, "walk"), ((0.2, 0.0, 0.3), 20, "walk"), ((0.0, 0.0, 0.04), 20, "walk")]
+    ok, lines = True, []
+    for command, steps, expected in plan:
+        for _ in range(steps):
+            sw.step(command, np.zeros(3), gravity, sw.standing_pose, np.zeros(12))
+        ok &= sw.mode == expected
+        lines.append(f"command {command} x {steps:3d} -> {sw.mode} (expected {expected})")
+    return ok, lines
+
+
 if __name__ == "__main__":       # Radxa에서: python3 ~/motor_bridge/walk_policy.py [정책 이름 ...] (없으면 전부)
     import json
     miss = missing_deps()
@@ -528,5 +575,13 @@ if __name__ == "__main__":       # Radxa에서: python3 ~/motor_bridge/walk_poli
     names = sys.argv[1:] or [p["name"] for p in list_policies()]
     results = [check_policy(n) for n in names]
     print(json.dumps(results, ensure_ascii=False, indent=1))
-    print("ALL OK" if all(r["ok"] for r in results) else "MISMATCH")
-    sys.exit(0 if all(r["ok"] for r in results) else 1)
+    ok = all(r["ok"] for r in results)
+    have = {p["name"] for p in list_policies()}
+    if {"real_clamp12", "real_clamp12_turn"} <= have and (not sys.argv[1:] or "real_clamp12_turn" in names):
+        sw_ok, lines = check_switch()
+        for line in lines:
+            print(line)
+        print(f"switch rule: {'OK' if sw_ok else 'WRONG'}")
+        ok &= sw_ok
+    print("ALL OK" if ok else "MISMATCH")
+    sys.exit(0 if ok else 1)

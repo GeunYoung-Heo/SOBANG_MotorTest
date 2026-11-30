@@ -69,6 +69,14 @@ VBUS_LOW = 21.5
 DRIVE_CURRENT_A = 18.0          # 드라이버 current_lim (CAN으로 못 바꿈). meta.json drive_current_lim_A가 있으면 그 값
 DRIVE_CURRENT_OVERRIDE = None   # --drive-current-a (USB로 바꿨을 때)
 IMU_KIN_OFFSET_DEG = 2.0        # IMU 피치 − 다리 기구학 피치 차이 경고 기준 (학습 장착 기울기 ±2°)
+# 서기·회전 (RL 487d7f7 DEPLOY.md 15절, MuJoCo 90번): 제자리 회전 실측 yaw 속도 (명령, 방향) → 시뮬 범위 rad/s,
+# 멈춘 뒤 yaw 변화 (회전 방향 기준, − = 되돌아감), 전환 순간 목표 변화
+SIM_TURN_RATE = {(0.1, 1): (0.10, 0.10), (0.1, -1): (0.07, 0.08), (0.2, 1): (0.19, 0.19), (0.2, -1): (0.18, 0.19),
+                 (0.4, 1): (0.39, 0.40), (0.4, -1): (0.38, 0.40)}
+SIM_BACK_1S_DEG = 1.1
+SIM_BACK_6S_DEG = {1: (-10.9, -6.8), -1: (-4.8, 0.0)}
+SIM_SWITCH_JUMP_DEG = (13.0, 19.0)
+SWITCH_HOLD_S = 1.5
 
 try:  # 에러 이름 (없으면 16진수만)
     sys.path[:0] = [str(GUI_ROOT), str(GUI_ROOT.parent / "BasicTest")]
@@ -181,6 +189,12 @@ def projected_gravity(quat):
     return -np.stack([2 * (x * z - w * y), 2 * (w * x + y * z), w * w - x * x - y * y + z * z], axis=1)
 
 
+def yaw_from_quat(quat):
+    """(w, x, y, z) → yaw [rad] (Z-Y-X, 위에서 볼 때 반시계 +)."""
+    w, x, y, z = quat[:, 0], quat[:, 1], quat[:, 2], quat[:, 3]
+    return np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+
 def body_rates_from_quat(quat, dt):
     """연속 쿼터니언(몸통→세계)에서 몸통 좌표 각속도 [rad/s]: 2·vec(q_k* ⊗ q_k+1)/dt."""
     q0, q1 = quat[:-1], quat[1:]
@@ -265,6 +279,10 @@ class Analysis:
             name = run.meta.get("policy_name") if run.meta else None
             policy_dir = POLICIES_DIR / name if name and (POLICIES_DIR / name / "policy.yaml").exists() else POLICY_DIR
         self.policy_name = Path(policy_dir).name
+        # 서기·회전 (11-30): 회전 정책 (meta.json turn_policy_name). 재생할 때 npz mode 열로 정책을 고름
+        tn = run.meta.get("turn_policy_name") if run.meta else None
+        self.turn_name = tn or None
+        self.turn_dir = POLICIES_DIR / tn if tn and (POLICIES_DIR / tn / "policy.onnx").exists() else None
         self.findings = []          # (등급, 문장)  등급: "⚠" 문제·기준 넘음, "ℹ" 참고, "✓" 기준 통과
         self.sections = []          # (제목, 마크다운)
         self.summary = {"folder": run.name}
@@ -334,6 +352,8 @@ class Analysis:
         self.quat = z["quat"].astype(float)
         self.gyro = z["gyro"].astype(float)
         self.loop_ms = z["loop_ms"].astype(float)
+        self.mode = (z["mode"].astype(int) if "mode" in z and len(z["mode"]) == self.N
+                     else np.zeros(self.N, dtype=int))          # 0 서기·보행 정책, 1 회전 정책 (11-30)
         self.reason = str(z["reason"])
         self.grav = projected_gravity(self.quat)
         gn = np.linalg.norm(self.grav, axis=1)
@@ -430,6 +450,7 @@ class Analysis:
             lines.append(f"- 시작: {m.get('start_ms') or m.get('start')}, 시작 명령: {m.get('command_at_start', '–')}, "
                          f"IMU 축: {m.get('imu_axes')}")
             lines.append(f"- 정책: {self.policy_name}"
+                         + (f" + 회전 정책 {self.turn_name} (서기·회전, Radxa가 명령에 따라 바꿈)" if self.turn_name else "")
                          + (f" (학습에 넣은 자르기 {self.clamp_nm:g} N·m)" if self.clamp_nm else " (학습 토크 한계 effort_limits)")
                          + (f", 정지 기준: {m['stop_limits']}" if m.get("stop_limits") else ", 정지 기준: 기울기 20° (11-24)"))
             lines.append(f"- 토크: 드라이버 전류 한계 {self.drive_current:g} A (CAN으로 못 바꿈). Radxa 목표 자르기: "
@@ -852,10 +873,15 @@ class Analysis:
             rows.append([k, f"{d:.1e}", "같음" if d < 1e-4 else "**다름**"])
             if d >= 1e-4:
                 self.add("⚠", f"관측·목표 조립이 기록된 값과 다름: {k} 최대 차이 {d:.2e} (코드 확인 필요).")
-        # 재생: 같은 관측으로 정책을 다시 계산
+        # 재생: 같은 관측으로 정책을 다시 계산 (서기·회전이면 주기마다 npz mode로 정책을 고름)
         try:
             mlp = OnnxMlp(self.policy_dir / "policy.onnx")
             rep = mlp(self.obs[P].astype(np.float32))
+            turn_rows = self.mode[P] == 1
+            if turn_rows.any():
+                if self.turn_dir is None:
+                    raise FileNotFoundError(f"회전 정책 {self.turn_name} 파일이 GUI에 없음")
+                rep[turn_rows] = OnnxMlp(self.turn_dir / "policy.onnx")(self.obs[P][turn_rows].astype(np.float32))
             d = float(np.abs(rep - self.action[P]).max())
             rows.append(["정책 재생 (PC numpy) vs Radxa 행동", f"{d:.1e}", "같음" if d < 1e-3 else "**다름**"])
             self.summary["replay_diff"] = d
@@ -956,6 +982,131 @@ class Analysis:
         out.append(table(["t s", "길이 s", "명령 vx vy wz", "자이로 z 평균 rad/s", "기울기 평균°", "최대°", "앞 숙임 평균°",
                           "오른쪽 기울기 평균°"], segs))
         self.sections.append(("5. 정책 입력·출력", "\n".join(out)))
+
+    def turns(self):
+        """서기·회전 (11-30): 명령 구간별 실측 회전 속도, 멈춘 뒤 되돌아감 (RL 절차서가 보려는 값), 정책 전환."""
+        if not self.has_npz or not self.pol.any():
+            return
+        cmd, dt = self.command, self.dt
+        if self.turn_name is None and not (np.abs(cmd[self.pol, 2]) >= 0.05).any():
+            return
+        yaw = np.degrees(np.unwrap(yaw_from_quat(self.quat)))
+        self.yaw = yaw
+
+        def kind(c):
+            if abs(c[0]) < 0.01 and abs(c[1]) < 0.01 and abs(c[2]) >= 0.05:
+                return "왼쪽 회전" if c[2] > 0 else "오른쪽 회전"
+            return "보행" if abs(c[0]) >= 0.01 or abs(c[1]) >= 0.01 else "서기"
+
+        segs = []                                   # 정책 중 같은 명령이 이어지는 구간
+        for k0, k1 in self.pol_segs:
+            k = k0
+            while k < k1:
+                e = k
+                while e + 1 < k1 and np.array_equal(cmd[e + 1], cmd[k]):
+                    e += 1
+                segs.append((k, e + 1))
+                k = e + 1
+        out, rows, turns = [], [], []
+        for i, (a, b) in enumerate(segs):
+            c, dur = cmd[a], (b - a) * dt
+            kd = kind(c)
+            s0 = a + int(round(min(1.0, dur / 2) / dt))       # 처음 1 s (회전 시작) 빼고
+            rate = (yaw[b - 1] - yaw[s0]) / ((b - 1 - s0) * dt) if b - 1 - s0 >= 10 else math.nan
+            gz = float(np.degrees(self.gyro[s0:b, 2].mean())) if b > s0 else math.nan
+            sw = [self.t[k] - self.t[a] for k in range(a + 1, b) if self.mode[k] != self.mode[k - 1]]
+            rows.append([f"{self.t[a]:.1f}", f"{dur:.1f}", kd, f"{c[0]:+.2f} / {c[2]:+.2f}",
+                         f"{100 * self.mode[a:b].mean():.0f}%", f(rate, 1), f(gz, 1),
+                         f"{(yaw[b - 1] - yaw[a]):+.0f}", f"{self.tilt[a:b].max():.1f}",
+                         ", ".join(f"{x:.2f}" for x in sw[:3]) or "–"])
+            if kd.endswith("회전"):
+                sign = 1 if c[2] > 0 else -1
+                rec = {"t": round(float(self.t[a]), 2), "dur": round(dur, 2), "wz": float(c[2]),
+                       "rate_meas": None if math.isnan(rate) else round(math.radians(rate) * sign, 3),
+                       "back1": None, "back6": None, "next": None, "cut_s": None}
+                nxt = segs[i + 1] if i + 1 < len(segs) and segs[i + 1][0] == b else None
+                if nxt is not None:
+                    rec["next"] = kind(cmd[nxt[0]])
+                    if rec["next"] == "서기":
+                        k_end = b - 1
+                        avail = nxt[1] - 1 - k_end
+                        for key, sec in (("back1", 1.0), ("back6", 6.0)):
+                            n = int(round(sec / dt))
+                            if avail >= n:
+                                rec[key] = round(sign * float(yaw[k_end + n] - yaw[k_end]), 1)
+                        if avail < int(round(6.0 / dt)):
+                            rec["cut_s"] = round(avail * dt, 2)
+                            rec["back_at_cut"] = round(sign * float(yaw[nxt[1] - 1] - yaw[k_end]), 1)
+                turns.append(rec)
+        out.append("정책 중 명령 구간 (yaw = IMU 쿼터니언, 위에서 볼 때 반시계 +; 실측 속도는 구간 처음 1 s를 뺌; "
+                   "정책 전환 = npz mode가 바뀐 시각, 구간 시작부터 s)\n")
+        out.append(table(["시작 s", "길이 s", "명령", "vx / wz", "회전 정책", "yaw °/s", "자이로 z °/s", "yaw 변화°",
+                          "최대 기울기°", "정책 전환 s"], rows))
+        if turns:
+            trs = []
+            for r in turns:
+                key = (round(abs(r["wz"]), 2), 1 if r["wz"] > 0 else -1)
+                sim = SIM_TURN_RATE.get(key)
+                b6 = SIM_BACK_6S_DEG[key[1]]
+                back = ("–" if r["next"] != "서기" else
+                        (f"{r['back1']:+.1f}" if r["back1"] is not None else "–") + " / "
+                        + (f"{r['back6']:+.1f}" if r["back6"] is not None else
+                           f"({r.get('back_at_cut', 0):+.1f} @ {r['cut_s']:.1f} s)"))
+                trs.append([f"{r['t']:.1f}", "왼쪽" if r["wz"] > 0 else "오른쪽", f"{abs(r['wz']):g}", f"{r['dur']:.1f}",
+                            "–" if r["rate_meas"] is None else f"{r['rate_meas']:.2f}",
+                            "–" if sim is None else f"{sim[0]:.2f}–{sim[1]:.2f}", r["next"] or "끝", back,
+                            f"±{SIM_BACK_1S_DEG:g} / {b6[0]:+.1f}~{b6[1]:+.1f}"])
+                txt = (f"{'왼쪽' if r['wz'] > 0 else '오른쪽'} 회전 {abs(r['wz']):g} rad/s {r['dur']:.1f} s: 실측 "
+                       + ("–" if r["rate_meas"] is None else f"{r['rate_meas']:.2f} rad/s")
+                       + (f" (시뮬 {sim[0]:.2f}–{sim[1]:.2f})" if sim else ""))
+                if r["back6"] is not None:
+                    txt += (f"; 멈춘 뒤 1 s {r['back1']:+.1f}°, 6 s {r['back6']:+.1f}° "
+                            f"(시뮬 1 s ±{SIM_BACK_1S_DEG:g}° 안, 6 s {b6[0]:+.1f}~{b6[1]:+.1f}°, − = 되돌아감)")
+                elif r["next"] == "서기":
+                    txt += f"; 서기가 {r['cut_s']:.1f} s뿐이라 6 s 되돌아감 못 잼 (그때까지 {r.get('back_at_cut', 0):+.1f}°)"
+                self.add("ℹ", txt)
+            out.append("\n제자리 회전 (실측 = 회전 방향 yaw 속도; 되돌아감 = 회전 명령 마지막 주기부터 1 s / 6 s 뒤 yaw 변화, "
+                       "회전 방향 기준, − = 되돌아감. BMI088 yaw는 자이로 적분이라 천천히 흐름)\n")
+            out.append(table(["시작 s", "방향", "명령 rad/s", "길이 s", "실측 rad/s", "시뮬 rad/s", "다음", "되돌아감 1 s / 6 s °",
+                              "시뮬 1 s / 6 s °"], trs))
+        # 정책 전환: 그 주기의 목표 변화 (시뮬 13–19°, 회전 정책이 걷는 중 평소 p99 31–37°)
+        jump = np.full(self.N, np.nan)
+        jump[1:] = np.degrees(np.abs(np.diff(self.target, axis=0))).max(axis=1)
+        same = np.zeros(self.N, bool)
+        same[1:] = self.pol[1:] & self.pol[:-1]
+        swk = np.flatnonzero(same & (np.r_[0, np.diff(self.mode)] != 0))
+        other = same & ~np.isin(np.arange(self.N), swk)
+        if swk.size:
+            satn = [int((np.abs(self.action[k - 1]) >= 20).sum()) for k in swk]     # 전환 직전 행동이 ±20에 잘린 관절 수
+            jt = ", ".join(f"{self.t[k]:.2f} s {'→회전' if self.mode[k] else '→서기·보행'} {jump[k]:.1f}°"
+                           + (f" (직전 행동 ±20 잘림 {n}개)" if n else "") for k, n in zip(swk[:12], satn))
+            p99 = pct(jump[other], 99)
+            out.append(f"\n정책 전환 {swk.size}번 (시각, 방향, 그 주기 목표 변화 최대): {jt}"
+                       + (" …" if swk.size > 12 else "") + f"\n\n전환이 아닌 정책 주기의 목표 변화 상위 1 %: {f(p99, 1)}° "
+                       f"(시뮬: 전환 {SIM_SWITCH_JUMP_DEG[0]:g}–{SIM_SWITCH_JUMP_DEG[1]:g}°, 회전 정책 평소 p99 31–37°)\n")
+            jmax = float(np.nanmax(jump[swk]))
+            big = jmax > 2 * SIM_SWITCH_JUMP_DEG[1]
+            self.add("⚠" if big else "ℹ",
+                     f"정책 전환 {swk.size}번, 전환 주기 목표 변화 최대 {jmax:.1f}° "
+                     f"(시뮬 {SIM_SWITCH_JUMP_DEG[0]:g}–{SIM_SWITCH_JUMP_DEG[1]:g}°)"
+                     + (f"; 전환 직전 행동이 ±20에 잘린 관절이 있던 전환 {sum(1 for n in satn if n)}번 "
+                        "(정책 출력이 이미 한계에 붙은 상태에서 바뀌면 크게 튐; 자르기 때문에 토크는 한계 안)" if big else ""))
+            # 회전 → 서기 뒤 전환 지연 (규칙 1.5 s)
+            dl = []
+            for k in swk:
+                if self.mode[k] == 0 and not (abs(cmd[k, 0]) >= 0.01 or abs(cmd[k, 1]) >= 0.01):
+                    j = k
+                    while j > 0 and np.allclose(cmd[j - 1], 0) and self.pol[j - 1]:
+                        j -= 1
+                    dl.append((k - j) * dt)
+            if dl:
+                out.append(f"서기 명령 뒤 서기·보행 정책으로 돌아갈 때까지: {', '.join(f'{x:.2f}' for x in dl)} s "
+                           f"(규칙 {SWITCH_HOLD_S:g} s)\n")
+        elif self.turn_name:
+            out.append("\n정책 전환 없음 (회전 명령이 없었거나 mode 열이 없음).\n")
+        self.summary["turns"] = turns
+        self.summary["switches"] = int(swk.size)
+        self.sections.append(("4b. 서기·회전 (정책 전환)", "\n".join(out)))
 
     def drivers(self):
         """gui_frames.csv: GUI가 받은 Iq·Vbus·heartbeat (정책 중에도 GUI가 요청하는 값)."""
@@ -1270,6 +1421,25 @@ class Analysis:
         fig.tight_layout()
         files.append(self._save(fig, outdir / "last_seconds.png"))
 
+        # 3b. 서기·회전: yaw, 명령, 정책
+        if getattr(self, "yaw", None) is not None:
+            fig, ax = plt.subplots(2, 1, figsize=(12, 6), sharex=True)
+            shade(ax[0])
+            ax[0].plot(t, self.yaw - self.yaw[self.k0], "k", lw=1, label="yaw (정책 처음 기준) °")
+            ax[0].set_ylabel("deg")
+            ax[0].legend(loc="upper left")
+            shade(ax[1])
+            ax[1].plot(t, self.command[:, 0], "C0", label="명령 vx m/s")
+            ax[1].plot(t, self.command[:, 2], "C2", label="명령 wz rad/s")
+            ax[1].plot(t, self.gyro[:, 2], "C2", lw=0.6, alpha=0.5, ls="--", label="자이로 z rad/s")
+            ax[1].fill_between(t, 0, self.mode * 0.45, step="post", color="C3", alpha=0.25, lw=0, label="회전 정책")
+            ax[1].set_ylabel("m/s, rad/s")
+            ax[1].legend(loc="upper left", ncol=4)
+            ax[1].set_xlabel("t [s] (회색 이동, 파랑 유지, 주황 정책)")
+            fig.suptitle(f"{self.run.name}  서기·회전")
+            fig.tight_layout()
+            files.append(self._save(fig, outdir / "turn.png"))
+
         # 4. 스펙트럼
         if getattr(self, "spec", None):
             freqs, ps = self.spec
@@ -1295,7 +1465,8 @@ class Analysis:
 
     # ------------------------------------------------------------------ 전체
     def run_all(self, outdir):
-        steps = [self.overview, self.timing, self.imu, self.standing_check, self.joints_policy, self.policy_io, self.drivers,
+        steps = [self.overview, self.timing, self.imu, self.standing_check, self.joints_policy, self.policy_io, self.turns,
+                 self.drivers,
                  self.last_seconds, self.events_and_logs]
         for s in steps:
             try:
@@ -1349,10 +1520,10 @@ def one_line(d):
 
 
 def fetch(d):
-    m = re.search(r"policy_walk_(\d{8}_\d{6}(?:_[A-Za-z0-9_\-]+)?)$", d.name)   # 11-25부터 _<정책>_<한계>Nm 붙음
+    m = re.search(r"policy_walk_(\d{8}_\d{6}(?:_[A-Za-z0-9_+\-]+)?)$", d.name)   # 11-25부터 _<정책>_<한계>Nm 붙음
     if not m or (d / "real_walk.npz").exists():
         return None
-    remote = f"radxa:~/motor_bridge/logs/real_walk_{m.group(1)}.npz"
+    remote = f"radxa:~/motor_bridge/logs/real_walk_{m.group(1).replace('+', '-')}.npz"   # 서기·회전: +turn → -turn
     r = subprocess.run(["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", remote, str(d / "real_walk.npz")],
                        capture_output=True, text=True)
     return f"{remote} → {'가져옴' if r.returncode == 0 else '실패: ' + (r.stderr or '').strip()}"
