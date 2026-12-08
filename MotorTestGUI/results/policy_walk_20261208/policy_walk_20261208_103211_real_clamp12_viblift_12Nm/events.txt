@@ -1,0 +1,8 @@
+[10:32:11.022] (t_gui 224.767) 시작 요청 (정책 real_clamp12_viblift, 앞으로 0.10 m/s, 영점 이 PC 영점, 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.5236, L hip yaw 부호 -1 영점 0.2441, L hip pitch 부호 -1 영점 3.8354, L knee pitch 부호 -1 영점 -2.3998, L ankle pitch 부호 -1 영점 0.9838, L ankle roll 부호 -1 영점 0.2539, R hip roll 부호 -1 영점 1.0262, R hip yaw 부호 -1 영점 0.3778, R hip pitch 부호 -1 영점 -1.1488, R knee pitch 부호 -1 영점 3.9853, R ankle pitch 부호 -1 영점 -1.1892, R ankle roll 부호 -1 영점 0.9325
+[10:32:11.675] (t_gui 225.420) Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12_viblift, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+[10:32:15.975] (t_gui 229.718) 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+[10:32:31.038] (t_gui 244.783) 정책 켜기 (발이 바닥에 닿음, IMU 앞 숙임 -1.2° 오른쪽 +1.0°)
+[10:32:31.149] (t_gui 244.892) 정책 보행 시작
+[10:32:34.861] (t_gui 248.606) 목표를 자른 주기 52 / 1142, 추종 오차 최대 20.2°, 버스 전압 최저 22.30 V (node 7)
+[10:32:34.863] (t_gui 248.607) 멈춤: driver errors ['leg_right_hip_roll_joint 엔코더 응답 5주기 연속 없음', 'leg_right_hip_yaw_joint 엔코더 응답 5주기 연속 없음', 'leg_right_hip_pitch_joint 엔코더 응답 5주기 연속 없음', 'leg_right_knee_pitch_joint 엔코더 응답 5주기 연속 없음', 'leg_right_ankle_pitch_joint 엔코더 응답 5주기 연속 없음', 'leg_right_ankle_roll_joint 엔코더 응답 5주기 연속 없음']
+[10:32:35.739] (t_gui 249.484) Radxa 기록 → logs/policy_walk_20261208_103211_real_clamp12_viblift_12Nm/real_walk.npz (879 KB) + real_walk_io.npz
