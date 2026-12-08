@@ -242,6 +242,7 @@ class StandTurnTab(QWidget):
         notes = pw.notes("standturn")
         text = ("Radxa에서 서기·회전 시험을 시작합니다.\n\n"
                 f"· 정책: {SWITCH_WALK_POLICY} (서기·보행) + {TURN_POLICY} (제자리 회전), Radxa가 명령에 따라 바꿈\n"
+                f"· 영점: {self.app.zero_source_label()}\n"
                 "· 지금 자세에서 서기 자세(무릎 22.9°)까지 4초 동안 움직이고 유지합니다.\n"
                 "· 정책은 '정책 켜기'를 눌러야 켜지고, 서기(명령 0)로 시작합니다 (발이 바닥에 닿은 뒤, 하네스를 느슨하게).\n"
                 "· 그다음 버튼(또는 W/S/A/D)으로 보행·서기·왼쪽·오른쪽 회전.\n"

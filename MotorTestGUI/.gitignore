@@ -6,3 +6,6 @@ logs/
 
 # 정책 보행: PC에서 중계를 시험할 때 생기는 Radxa 쪽 기록
 radxa/logs/
+
+# 팀 레포(비공개)에서 가져온 가동범위 기반 팀 영점: 이 PC에만 둠 ('팀 레포에서 가져오기'로 다시 받음)
+config/team_zero.json

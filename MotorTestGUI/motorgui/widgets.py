@@ -8,12 +8,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QDoubleSpinBox, QFrame,
                                QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                                QSizePolicy, QSpinBox,
-                               QPushButton, QRadioButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem,
+                               QFileDialog, QPushButton, QRadioButton, QScrollArea, QSplitter, QTableWidget,
+                               QTableWidgetItem,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 import pyqtgraph as pg
 
 from . import protocol as P
-from .config import TURN_TO_JOINT_DEG, driver_joint_gains
+from .config import TEAM_SPAN_DEG, TURN_TO_JOINT_DEG, driver_joint_gains
 from .imu import AXIS_CHOICES, SENSOR_SHORT, axes_valid, gravity_body, roll_pitch_yaw
 from .plots import JointPlots
 from .stand_turn_tab import StandTurnTab
@@ -508,14 +509,12 @@ class JointTable(QTableWidget):
             self._set(r, 11, "—" if ns.iq is None or not on else f"{ns.iq:+.2f}")
             if on and not j.calibrated:
                 notes.insert(0, "영점 없음")
-            if app.sweep_active and on:
+            if app.sweep_active and on and app.sweep_joint == j.name:
                 sp = app.sweep_span(j.name) or 0.0
-                if j.stop_lo_deg is None and j.stop_hi_deg is None:
-                    notes.insert(0, f"기록 폭 {sp:.1f}° (기구 끝 없음)")
-                elif j.stop_lo_deg is None or j.stop_hi_deg is None:
-                    notes.insert(0, f"기록 폭 {sp:.1f}° (한쪽 끝만)")
+                if j.stop_lo_deg is None or j.stop_hi_deg is None:
+                    notes.insert(0, f"가동범위 기록 중: 폭 {sp:.1f}°")
                 else:
-                    notes.insert(0, f"기록 폭 {sp:.1f}° / 기구 {j.stop_hi_deg - j.stop_lo_deg:.1f}°")
+                    notes.insert(0, f"가동범위 기록 중: 폭 {sp:.1f}° / 모델 {j.stop_hi_deg - j.stop_lo_deg:.1f}°")
             if ns.axis_error and on:
                 notes.insert(0, P.decode_bits(ns.axis_error, P.AXIS_ERRORS))
             if info is None:
@@ -537,7 +536,7 @@ CAL_HELP = """<b>영점·방향 확인 순서</b>
 <li>실물이 왼쪽 그림과 같은 쪽으로 움직였으면 방향이 맞습니다. 반대로 움직였으면 '힘 풀기' → 방향 −1.
 0° 자세에서 영점을 잡았다면 영점은 다시 잡지 않아도 됩니다.</li>
 <li>힘을 푼 채 관절을 손으로 끝까지 돌려 관절 표의 '실측 기록 범위'를 '시뮬 범위'와 비교합니다.
-기구 끝을 기준으로 영점을 잡으려면 '범위 훑기'(시작 → 양쪽 끝까지 → 끝)를 씁니다.</li>
+기구 끝을 기준으로 영점을 잡으려면 '가동범위 기반 영점 세팅 시작' → 양쪽 끝까지 훑기 → '끝'을 씁니다.</li>
 <li>'설정 저장'.</li>
 </ol>
 <p><b>전원 켤 때 기준 자세</b>: 코스 펌웨어는 전원을 켤 때 모터 1회전(관절 24°) 안의 위치만 압니다. 그래서 노드가
@@ -549,114 +548,65 @@ setup 백업에서 읽은 값이 기본입니다. 실물과 시뮬 토크 그래
 방향이 반대로 설정된 관절은 화면 각도로는 명령을 따르는 것처럼 보이다가 기구 끝에 막혀 큰 전류로 밀게 됩니다.</p>"""
 
 
-SWEEP_HELP = """<b>가동범위 훑어서 영점 잡기</b>
+SWEEP_HELP = """<b>가동범위 기반 영점 세팅</b> (관절 하나씩)
 <ol>
-<li>로봇을 매달고 모든 관절의 힘을 풉니다 (토크가 켜진 관절이 있으면 시작되지 않습니다).</li>
-<li>'시작'을 누릅니다. 연결된 모든 관절의 엔코더 최소·최대를 기록합니다.</li>
-<li>관절마다 손으로 <b>양쪽 기구 끝까지</b> 천천히 돌리고, 끝에서 가볍게 한 번씩 댑니다. 여러 관절을 이어서 해도 됩니다.
-관절 표 알림 칸에 '기록 폭 / 기구 폭'이 나옵니다. 빨리 돌리면 모터가 전압을 만드니 천천히.</li>
-<li>돌리는 관절 말고 다른 관절은 곧게 편 채로 둡니다 (다른 링크에 먼저 닿으면 기구 끝 각도와 달라집니다).
-hip yaw는 두 다리를 곧게 두면 반대쪽 발목에 먼저 닿으니, 반대쪽 다리를 벌려 두고 돌립니다.</li>
-<li>다리를 곧게 펴 두고 '끝 → 영점 계산'. 결과 창의 '지금 각도'가 0° 근처인지 봅니다.
-크게 다르면(예: 무릎이 −140°) 방향이 반대입니다.</li>
-<li>적용할 관절을 확인하고 '체크한 관절에 영점 적용' → '설정 저장'.</li>
+<li>로봇을 매달고, 영점을 잡을 관절을 위 '관절 선택'에서 고릅니다. 그 관절의 힘을 풉니다 (다른 관절은 켜져 있어도 됩니다).
+방향이 '실물로 확인함'이어야 합니다 (방향이 틀리면 폭은 맞아도 영점이 틀림).</li>
+<li><b>가동범위 기반 영점 세팅 시작</b>을 누릅니다.</li>
+<li>그 관절을 손으로 <b>양쪽 기구 끝까지</b> 천천히 돌리고, 끝에서 가볍게 한 번씩 댑니다 (세게 누르면 그만큼 넓게 나옵니다).
+아래 줄에 '기록 폭 / 모델 폭'이 나오고, 폭이 충분하면 초록으로 바뀝니다. 빨리 돌리면 모터가 전압을 만드니 천천히.</li>
+<li><b>끝 → 영점 계산·적용</b>을 누릅니다. 폭이 모델 폭과 −3°~+6° 안이면 영점이 바로 바뀝니다.
+더 좁으면 바꾸지 않고(끝까지 못 감), 더 넓으면 한 번 더 묻습니다.</li>
+<li><b>설정 저장</b>을 눌러야 파일(config/robot_config.json)에 남습니다.</li>
 </ol>
-<p><b>기구 끝 각도</b>: 수업 모델 v1 메쉬 충돌 검사 값입니다. knee·ankle은 시뮬 범위 끝과 같고, hip pitch는 시뮬 범위보다
-19~24° 바깥, hip yaw는 한쪽 끝만(몸통 프레임), hip roll은 기구 끝이 없어 이 방법을 쓸 수 없습니다('지금 자세 = 0°'로).
-실물에서 다르게 나오면 config/robot_config.json의 stop_lo_deg / stop_hi_deg를 고칩니다.</p>
-<p><b>계산</b>: 엔코더 최소·최대가 기구 끝 각도라고 보고 영점을 구합니다. 양 끝이 다 있으면 두 끝에서 구한 영점의 평균을
-씁니다 (손으로 밀어 넘어간 양이 양쪽에서 상쇄됨). 기록 폭이 기구 끝 사이 폭과 3° 넘게 다르면 기본으로 적용하지 않습니다.</p>
-<p><b>방향</b>: 방향이 틀리면 폭은 맞아도 각도가 거꾸로 나옵니다. 방향을 먼저 확인하거나, 끝낼 때 다리를 곧게 펴 두고
-'지금 각도'를 보세요.</p>"""
+<p><b>계산</b>: 엔코더 최소·최대가 양쪽 기구 끝이라고 보고, 두 끝에서 구한 영점의 평균을 씁니다. 실제 폭이 모델보다 넓으면
+양쪽으로 넘어간 양이 상쇄됩니다 (남는 오차 = 두 끝에서 넘어간 양 차이의 절반).</p>
+<p><b>기구 끝 각도</b>: MJCF 관절 한계입니다. 팀 레포의 auto_zero 실측(2026-12-04)에서 실제 폭이 MJCF보다 0.7~4.8° 넓었고,
+hip pitch도 MJCF(165°)에 가까웠습니다 (메쉬 검사의 208.6°가 아님). 다르면 config/robot_config.json의 stop_lo_deg / stop_hi_deg를 고칩니다.</p>
+<p><b>관절별 요령</b><br>
+· hip roll: 다리를 옆으로 끝까지 벌리고(약 90°), 반대로 몸 안쪽 끝(약 10°)까지. 다리가 무거우니 받쳐서 천천히.<br>
+· hip yaw: 발끝을 안쪽·바깥쪽 끝까지. 바깥쪽 끝은 다른 부품에 닿는 곳이라 같은 다리를 옆으로 조금 벌리면 잘 닿습니다
+(팀은 hip roll 60° 벌린 상태). 안쪽은 반대쪽 다리에 먼저 닿지 않게 반대쪽 다리를 벌려 둡니다.<br>
+· hip pitch: 다리를 앞으로 끝까지(약 109°), 뒤로 끝까지(약 56°). 무릎을 굽히면 앞으로 더 쉽게 갑니다.<br>
+· knee: 완전히 펴고, 끝까지 굽힘 (140°).<br>
+· ankle pitch: 발끝을 위·아래 끝까지 (90°). · ankle roll: 발바닥 안쪽·바깥쪽 끝까지 (30°).</p>"""
+
+SWEEP_HINT = {
+    "hip roll": "다리를 옆으로 끝까지(약 90°) 벌리고 몸 안쪽 끝(약 10°)까지. 다리를 받쳐서 천천히",
+    "hip yaw": "발끝을 안쪽·바깥쪽 끝까지. 바깥쪽은 같은 다리를 옆으로 조금 벌리면 잘 닿고, 안쪽은 반대쪽 다리를 벌려 둠",
+    "hip pitch": "다리를 앞으로 끝까지(약 109°), 뒤로 끝까지(약 56°). 무릎을 굽히면 앞으로 더 쉽게 감",
+    "knee pitch": "무릎을 완전히 펴고 끝까지 굽힘 (140°)",
+    "ankle pitch": "발끝을 위·아래 끝까지 (90°)",
+    "ankle roll": "발바닥 안쪽·바깥쪽 끝까지 (30°)",
+}
 
 
-class SweepDialog(QDialog):
-    """가동범위 기록 결과: 관절별 영점 후보를 보여 주고, 체크한 관절만 적용."""
-    BASIS = {"avg": "양 끝 평균", "lo": "하한 끝", "hi": "상한 끝"}
-    STATUS_COLOR = {"ok": "good", "warn": "warning", "one": "warning", "bad": "critical"}
+def sweep_hint(short):
+    """'L hip roll' -> 그 관절 요령."""
+    return SWEEP_HINT.get(short.split(" ", 1)[-1], "양쪽 기구 끝까지")
 
-    def __init__(self, results, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("가동범위 기록 결과 → 영점")
-        self.results = results
-        v = QVBoxLayout(self)
-        head = _label("체크한 관절만 영점이 바뀝니다. 기구 끝 각도는 각 관절 설정의 stop_lo_deg / stop_hi_deg "
-                      "(기본: 수업 모델 v1 메쉬 충돌 검사)입니다.<br>"
-                      "'지금 각도'는 새 영점으로 본 지금 자세입니다. 다리를 곧게 펴고 끝냈다면 0° 근처여야 합니다 "
-                      "(크게 다르면 방향 확인).")
-        head.setWordWrap(True)
-        v.addWidget(head)
-        cols = ["적용", "관절", "기구 끝", "기록 폭 / 기구 폭", "판정", "기준", "지금 각도", "각도 바뀜"]
-        tb = QTableWidget(len(results), len(cols))
-        tb.setHorizontalHeaderLabels(cols)
-        tb.verticalHeader().setVisible(False)
-        tb.setSelectionMode(QAbstractItemView.NoSelection)
-        tb.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        tb.horizontalHeaderItem(7).setToolTip("지금 영점 대비 각도 읽음이 바뀌는 양 (미보정이면 —)")
-        self.tb = tb
-        self.combos = {}
-        fmt = lambda x: "없음" if x is None else f"{x:+.2f}°"
-        for r, res in enumerate(results):
-            chk = QTableWidgetItem()
-            if res["cands"]:
-                chk.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
-                chk.setCheckState(Qt.Checked if res["apply"] else Qt.Unchecked)
-            else:
-                chk.setFlags(Qt.NoItemFlags)
-            tb.setItem(r, 0, chk)
-            tb.setItem(r, 1, QTableWidgetItem(f"{res['short']}  ·  node {res['node']}"))
-            tb.setItem(r, 2, QTableWidgetItem(f"{fmt(res['stop_lo'])} ~ {fmt(res['stop_hi'])}"))
-            span = "—" if res["span"] is None else f"{res['span']:.1f}°"
-            if res["span"] is not None and res["model_span"] is not None:
-                span += f" / {res['model_span']:.1f}°"
-            tb.setItem(r, 3, QTableWidgetItem(span))
-            st = QTableWidgetItem(res["msg"])
-            st.setForeground(QColor(C[self.STATUS_COLOR.get(res["status"], "muted")]))
-            tb.setItem(r, 4, st)
-            if res["cands"]:
-                cb = QComboBox()
-                for key in ("avg", "lo", "hi"):
-                    if key in res["cands"]:
-                        cb.addItem(self.BASIS[key], key)
-                cb.setCurrentIndex(max(0, cb.findData(res["basis"])))
-                cb.currentIndexChanged.connect(lambda _=0, r=r: self._update_row(r))
-                tb.setCellWidget(r, 5, cb)
-                self.combos[r] = cb
-            else:
-                tb.setItem(r, 5, QTableWidgetItem("—"))
-            self._update_row(r)
-        tb.resizeColumnsToContents()
-        tb.horizontalHeader().setStretchLastSection(True)
-        v.addWidget(tb, 1)
-        bb = QDialogButtonBox()
-        ok = bb.addButton("체크한 관절에 영점 적용", QDialogButtonBox.AcceptRole)
-        ok.setObjectName("primary")
-        bb.addButton("적용 안 함", QDialogButtonBox.RejectRole)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        v.addWidget(bb)
-        self.resize(1080, 560)
 
-    def _basis(self, r):
-        cb = self.combos.get(r)
-        return None if cb is None else cb.currentData()
-
-    def _update_row(self, r):
-        res = self.results[r]
-        key = self._basis(r)
-        q = res["q_now"].get(key)
-        sh = res["shift"].get(key)
-        self.tb.setItem(r, 6, QTableWidgetItem("—" if q is None else f"{q:+.1f}°"))
-        self.tb.setItem(r, 7, QTableWidgetItem("—" if sh is None else f"{sh:+.2f}°"))
-
-    def choices(self):
-        out = {}
-        for r, res in enumerate(self.results):
-            it = self.tb.item(r, 0)
-            key = self._basis(r)
-            if key is not None and it.checkState() == Qt.Checked:
-                out[res["name"]] = res["cands"][key]
-        return out
+def sweep_text(r):
+    """가동범위 기반 영점 결과를 사람이 읽는 글로."""
+    b = r.get("basis")
+    lines = [f"관절: {r['short']} (node {r['node']})"]
+    if r["span"] is not None:
+        span = f"기록 폭 {r['span']:.1f}°"
+        if r["model_span"] is not None:
+            span += f" / 모델 {r['model_span']:.1f}° ({r['span'] - r['model_span']:+.1f}°)"
+        if r.get("team_span") is not None:
+            span += f" · 팀 실측(12-04) {r['team_span']:.1f}°"
+        lines.append(span)
+    lines.append(f"판정: {r['msg']}")
+    fmt = lambda x: "없음" if x is None else f"{x:+.2f}°"
+    lines.append(f"기구 끝 (모델 한계): {fmt(r['stop_lo'])} ~ {fmt(r['stop_hi'])}")
+    if b:
+        how = {"avg": "양쪽 끝 평균", "lo": "하한 끝", "hi": "상한 끝"}[b]
+        sh, q = r["shift"].get(b), r["q_now"].get(b)
+        lines.append(f"영점 계산: {how}" + (f" → 각도 읽음이 {sh:+.2f}° 바뀜" if sh is not None else " (예전 영점 없음)"))
+        if q is not None:
+            lines.append(f"새 영점으로 본 지금 각도: {q:+.1f}°")
+    return "\n".join(lines)
 
 
 # ====================================================================== 오른쪽 관절 패널
@@ -801,7 +751,24 @@ class JointPanel(QWidget):
         g.addLayout(row, 0, 0, 1, 2)
 
         # 상대 이동
-        g.addWidget(_label("상대 이동", "muted"), 1, 0)
+        # 모든 관절
+        g.addWidget(_label("모든 관절", "muted", "연결된 12개 관절에 한 번에. 힘 풀기는 위쪽 빨간 '모두 힘 풀기' 또는 Esc"), 1, 0)
+        allr = QHBoxLayout()
+        self.btn_on_all = QPushButton("모든 관절 힘 주기")
+        self.btn_on_all.setToolTip("연결된 모든 관절을 위치 제어로 켭니다. 관절마다 지금 위치를 목표로 잡으므로 튀지 않습니다\n"
+                                   "(관절별 '토크 켜기'와 같음). 이미 켜진 관절은 그대로 둡니다.")
+        self.btn_zero_all_move = QPushButton("모든 관절 0°로 이동")
+        self.btn_zero_all_move.setToolTip("토크가 켜지고 영점이 있는 관절을 모두 0°로 옮깁니다. 같이 출발해서 같이 도착하고,\n"
+                                          "가장 많이 움직이는 관절의 최고 속도가 아래 '속도'입니다. 범위 끝이 0°인 관절(무릎)은\n"
+                                          "'범위 여유'만큼 안쪽(∓2°)까지 갑니다. '한 번 최대'를 넘는 관절이 있으면 거리를 보여 주고 묻습니다.\n"
+                                          "('영점·방향 설정' 탭의 '모든 관절 지금 = 0°'는 영점을 정하는 것이고, 이것은 움직이는 것입니다.)")
+        allr.addWidget(self.btn_on_all)
+        allr.addWidget(self.btn_zero_all_move)
+        allr.addWidget(_label("힘 풀기 = 위쪽 빨간 버튼 / Esc", "muted"))
+        allr.addStretch(1)
+        g.addLayout(allr, 1, 1)
+
+        g.addWidget(_label("상대 이동", "muted"), 2, 0)
         rel = QHBoxLayout()
         rel.setSpacing(3)
         self.jog_btns = []
@@ -826,10 +793,10 @@ class JointPanel(QWidget):
             b.clicked.connect(lambda _=False, d=d: self._do(app.move_rel, self.name, d))
             rel.addWidget(b)
             self.jog_btns.append(b)
-        g.addLayout(rel, 1, 1)
+        g.addLayout(rel, 2, 1)
 
         # 절대 이동
-        g.addWidget(_label("절대 이동", "muted"), 2, 0)
+        g.addWidget(_label("절대 이동", "muted"), 3, 0)
         ab = QHBoxLayout()
         self.abs_spin = QDoubleSpinBox()
         self.abs_spin.setRange(-180, 180)
@@ -844,10 +811,10 @@ class JointPanel(QWidget):
         ab.addWidget(self.abs_zero)
         ab.addWidget(self.abs_now)
         ab.addStretch(1)
-        g.addLayout(ab, 2, 1)
+        g.addLayout(ab, 3, 1)
 
         # 속도·제한
-        g.addWidget(_label("이동 설정", "muted"), 3, 0)
+        g.addWidget(_label("이동 설정", "muted"), 4, 0)
         st = QHBoxLayout()
         self.speed = QDoubleSpinBox()
         self.speed.setRange(1, 180)
@@ -871,12 +838,12 @@ class JointPanel(QWidget):
         st.addWidget(_label("범위 여유", "muted"))
         st.addWidget(self.margin)
         st.addStretch(1)
-        g.addLayout(st, 3, 1)
+        g.addLayout(st, 4, 1)
 
         g.addWidget(_label("보호 정지", "muted",
                            "토크가 켜진 관절의 목표-실측 차이나 전류가 정한 시간 넘게 크면 그 관절만 IDLE로 둡니다.\n"
                            "방향이 반대로 설정되면 화면 각도는 명령을 따르는 것처럼 보이다가 기구 끝에 막혀\n"
-                           "전류 한계(18 A)까지 밀 수 있어서 넣은 보호입니다."), 4, 0)
+                           "전류 한계(18 A)까지 밀 수 있어서 넣은 보호입니다."), 5, 0)
         gr = QHBoxLayout()
         self.guard_err = QDoubleSpinBox()
         self.guard_err.setRange(2, 90)
@@ -893,11 +860,13 @@ class JointPanel(QWidget):
         gr.addWidget(self.guard_cur)
         gr.addWidget(_label(f"{app.cfg.guard_current_s:g} s 넘게", "muted"))
         gr.addStretch(1)
-        g.addLayout(gr, 4, 1)
+        g.addLayout(gr, 5, 1)
         self.guard_err.valueChanged.connect(lambda x: setattr(app.cfg, "guard_err_deg", x))
         self.guard_cur.valueChanged.connect(lambda x: setattr(app.cfg, "guard_current_a", x))
 
         self.btn_on.clicked.connect(lambda: self._do(app.enable, self.name))
+        self.btn_on_all.clicked.connect(self._enable_all)
+        self.btn_zero_all_move.clicked.connect(self._move_all_zero)
         self.btn_off.clicked.connect(lambda: self._do(app.disable, self.name))
         self.btn_clear.clicked.connect(lambda: self._do(app.clear_errors, self.name))
         self.rel_go.clicked.connect(lambda: self._do(app.move_rel, self.name, self.rel_spin.value()))
@@ -909,6 +878,47 @@ class JointPanel(QWidget):
         self.max_step.valueChanged.connect(lambda x: setattr(app.cfg, "max_step_deg", x))
         self.margin.valueChanged.connect(lambda x: setattr(app.cfg, "limit_margin_deg", x))
         return w
+
+    def _enable_all(self):
+        done, already, skipped = self.app.enable_all()
+        parts = []
+        if done:
+            parts.append(f"힘 줌 {len(done)}개")
+        if already:
+            parts.append(f"이미 켜짐 {len(already)}개")
+        if skipped:
+            parts.append(f"못 켬 {len(skipped)}개: " + "; ".join(f"{s} {r}" for s, r in skipped[:4])
+                         + (" …" if len(skipped) > 4 else ""))
+        self._show("모든 관절 힘 주기: " + (", ".join(parts) if parts else "켤 관절이 없습니다"),
+                   bool(skipped) and not done)
+
+    def _move_all_zero(self):
+        app = self.app
+        plan, skipped, T = app.plan_zero_all()
+        if not plan:
+            self._do(app.move_all_zero)
+            return
+        far = [p for p in plan if p["dist"] > app.cfg.max_step_deg + 1e-6]
+        if far or skipped:
+            rows = [f"· {p['short']}: {p['q_now']:+.1f}° → {p['q_to']:+.1f}° ({p['dist']:.1f}°)"
+                    for p in sorted(plan, key=lambda p: -p["dist"])]
+            text = (f"토크가 켜진 {len(plan)}개 관절을 0°로 옮깁니다. 같이 출발해서 {T:.1f}초 뒤에 같이 도착합니다 "
+                    f"(가장 많이 움직이는 관절의 최고 속도 {app.cfg.max_speed_dps:g}°/s).\n\n" + "\n".join(rows))
+            if far:
+                text += (f"\n\n'한 번 최대'({app.cfg.max_step_deg:g}°)를 넘는 관절: "
+                         + ", ".join(f"{p['short']} {p['dist']:.0f}°" for p in far)
+                         + ". 그대로 움직입니다 (보호 정지는 켜져 있음).")
+            if skipped:
+                text += "\n\n움직이지 않는 관절: " + "; ".join(f"{s} ({r})" for s, r in skipped)
+            text += "\n\n로봇 주변이 비어 있나요? 움직일까요?"
+            if QMessageBox.question(self, "모든 관절 0°로 이동", text,
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                self._show("모든 관절 0°로 이동: 취소", False)
+                return
+        if self._do(app.move_all_zero):
+            return
+        self._show(f"모든 관절 0°로 이동: {len(plan)}개, {T:.1f} s"
+                   + (f" (건너뜀 {len(skipped)}개)" if skipped else ""), False)
 
     def _fill_abs_now(self):
         q = self.app.real_q(self.name)
@@ -924,8 +934,35 @@ class JointPanel(QWidget):
         g.setVerticalSpacing(6)
         app = self.app
 
-        g.addWidget(_label("방향", "muted", "q = 방향 × (모터 위치 − 영점) / 15. 실물이 그림과 반대로 움직이면 바꿉니다."),
+        g.addWidget(_label("영점 세트", "muted",
+                           "어느 영점을 쓸지 고릅니다.\n"
+                           "· 이 PC 영점: 이 GUI에서 잡은 영점 (config/robot_config.json의 zero_turn)\n"
+                           "· 가동범위 기반 팀 영점: 팀 레포(promaaa/firefighter-robot)의 legs/calibration.json. auto_zero.py로 기구 끝에서 잰 값\n"
+                           "바꿔도 '이 PC 영점'은 지워지지 않습니다. 토크가 켜진 관절이 있으면 바꿀 수 없습니다\n"
+                           "(영점이 바뀌면 같은 목표에서 관절이 최대 4° 움직임). '설정 저장'을 누르면 다음에 켤 때도 이 세트를 씁니다."),
                     0, 0)
+        zs = QHBoxLayout()
+        self.zero_src = QComboBox()
+        self.zero_src.addItem("이 PC 영점", "pc")
+        self.zero_src.addItem("가동범위 기반 팀 영점", "team")
+        self.zero_fetch_btn = QPushButton("팀 레포에서 가져오기")
+        self.zero_fetch_btn.setToolTip("팀 레포 main의 legs/calibration.json을 git으로 받아 config/team_zero.json에 저장합니다\n"
+                                       "(비공개 레포라 이 PC의 git 로그인이 필요. 수 초 걸림)")
+        self.zero_file_btn = QPushButton("파일에서…")
+        self.zero_file_btn.setToolTip("내 컴퓨터에 있는 팀 calibration.json 파일을 고릅니다 (git이 안 될 때)")
+        self.zero_cmp_btn = QPushButton("차이 보기")
+        self.zero_cmp_btn.setToolTip("관절마다 두 영점의 차이 (같은 자세에서 팀 영점으로 읽은 각도 − 이 PC 영점으로 읽은 각도)")
+        for wdg in (self.zero_src, self.zero_fetch_btn, self.zero_file_btn, self.zero_cmp_btn):
+            zs.addWidget(wdg)
+        zs.addStretch(1)
+        g.addLayout(zs, 0, 1)
+        self.zero_src_status = _label("", "muted")
+        self.zero_src_status.setWordWrap(True)
+        self.zero_src_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        g.addWidget(self.zero_src_status, 1, 1)
+
+        g.addWidget(_label("방향", "muted", "q = 방향 × (모터 위치 − 영점) / 15. 실물이 그림과 반대로 움직이면 바꿉니다."),
+                    2, 0)
         d = QHBoxLayout()
         self.dir_grp = QButtonGroup(w)
         self.dir_p, self.dir_m = QRadioButton("+1"), QRadioButton("−1")
@@ -935,7 +972,8 @@ class JointPanel(QWidget):
         d.addWidget(self.dir_m)
         self.dir_chk = QCheckBox("실물로 확인함")
         self.dir_chk.setToolTip("토크 켜기 → +5°에서 실물이 시뮬(오른쪽 3D)과 같은 쪽으로 움직이는 것을 봤으면 체크.\n"
-                                "설정 파일에 날짜로 남고, 보행 테스트는 12개 모두 체크돼 있어야 시작합니다.\n"
+                                "설정 파일에 날짜로 남고, 정책 보행은 12개 모두 체크돼 있어야 시작합니다.\n"
+                                "가동범위 기반 영점도 이 체크가 있어야 합니다.\n"
                                 "방향을 바꾸면 체크가 지워집니다.")
         d.addWidget(self.dir_chk)
         d.addSpacing(16)
@@ -951,9 +989,9 @@ class JointPanel(QWidget):
         self.ts_src = _label("", "muted")
         d.addWidget(self.ts_src)
         d.addStretch(1)
-        g.addLayout(d, 0, 1)
+        g.addLayout(d, 2, 1)
 
-        g.addWidget(_label("영점", "muted"), 1, 0)
+        g.addWidget(_label("영점", "muted"), 3, 0)
         z = QHBoxLayout()
         z.addWidget(_label("지금 자세 ="))
         self.zero_spin = QDoubleSpinBox()
@@ -966,8 +1004,8 @@ class JointPanel(QWidget):
         self.zero_btn.setToolTip("지금 실측 위치를 왼쪽 칸의 관절 각도로 정의합니다 (토크가 꺼져 있어야 함)")
         z.addWidget(self.zero_btn)
         z.addStretch(1)
-        g.addLayout(z, 1, 1)
-        g.addWidget(_label("빠른 값", "muted"), 2, 0)
+        g.addLayout(z, 3, 1)
+        g.addWidget(_label("빠른 값", "muted"), 4, 0)
         qz = QHBoxLayout()
         self.q0_btn = QPushButton("0°")
         self.qlo_btn = QPushButton("시뮬 하한")
@@ -976,9 +1014,9 @@ class JointPanel(QWidget):
             b.setToolTip("칸에 값만 넣습니다. 관절을 그 자세로 둔 뒤 '영점 정하기'")
             qz.addWidget(b)
         qz.addStretch(1)
-        g.addLayout(qz, 2, 1)
+        g.addLayout(qz, 4, 1)
 
-        g.addWidget(_label("전원 켤 때", "muted"), 3, 0)
+        g.addWidget(_label("전원 켤 때", "muted"), 5, 0)
         bz = QHBoxLayout()
         bz.addWidget(_label("기준 자세", tip="노드가 처음 보일 때 관절이 이 각도 ±12° 안에 있다고 보고 24° 주기 모호함을 풉니다"))
         self.boot_spin = QDoubleSpinBox()
@@ -992,28 +1030,30 @@ class JointPanel(QWidget):
         bz.addWidget(self.rewrap_btn)
         bz.addWidget(self.clear_zero_btn)
         bz.addStretch(1)
-        g.addLayout(bz, 3, 1)
+        g.addLayout(bz, 5, 1)
 
-        g.addWidget(_label("범위 훑기", "muted", "힘을 푼 채 관절을 양쪽 기구 끝까지 손으로 돌려 영점을 잡습니다"), 4, 0)
+        g.addWidget(_label("가동범위로", "muted", "힘을 푼 채 관절을 양쪽 기구 끝까지 손으로 훑어 영점을 잡습니다"), 6, 0)
         sw = QHBoxLayout()
-        self.sweep_start_btn = QPushButton("시작")
-        self.sweep_start_btn.setToolTip("연결된 모든 관절의 엔코더 최소·최대 기록을 시작합니다 (토크가 모두 꺼져 있어야 함)")
-        self.sweep_end_btn = QPushButton("끝 → 영점 계산")
+        self.sweep_start_btn = QPushButton("가동범위 기반 영점 세팅 시작")
+        self.sweep_start_btn.setToolTip("선택한 관절의 엔코더 최소·최대 기록을 시작합니다 (그 관절의 힘이 풀려 있어야 함).\n"
+                                        "그다음 그 관절을 손으로 양쪽 기구 끝까지 훑고 '끝 → 영점 계산·적용'.")
+        self.sweep_end_btn = QPushButton("끝 → 영점 계산·적용")
         self.sweep_end_btn.setObjectName("primary")
-        self.sweep_end_btn.setToolTip("기록을 멈추고, 기구 끝 각도로 관절별 영점을 계산해 결과 창을 엽니다")
+        self.sweep_end_btn.setToolTip("기록을 멈추고, 양쪽 기구 끝(MJCF 한계)으로 영점을 계산합니다.\n"
+                                      "폭이 모델과 −3°~+6° 안이면 바로 적용, 더 넓으면 한 번 더 묻고, 더 좁으면 바꾸지 않습니다.")
         self.sweep_cancel_btn = QPushButton("취소")
         sweep_help = QPushButton("?")
         sweep_help.setFixedWidth(30)
         sweep_help.setToolTip(SWEEP_HELP)
-        sweep_help.clicked.connect(lambda: QMessageBox.information(self, "가동범위 훑어서 영점 잡기", SWEEP_HELP))
+        sweep_help.clicked.connect(lambda: QMessageBox.information(self, "가동범위 기반 영점 세팅", SWEEP_HELP))
         for b in (self.sweep_start_btn, self.sweep_end_btn, self.sweep_cancel_btn, sweep_help):
             sw.addWidget(b)
         sw.addStretch(1)
-        g.addLayout(sw, 4, 1)
+        g.addLayout(sw, 6, 1)
         self.sweep_status = _label("", "muted")
         self.sweep_status.setWordWrap(True)
         self.sweep_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # 긴 글 때문에 탭이 넓어지지 않게
-        g.addWidget(self.sweep_status, 5, 1)
+        g.addWidget(self.sweep_status, 7, 1)
 
         allrow = QHBoxLayout()
         self.zero_all_btn = QPushButton("모든 관절 지금 = 0°")
@@ -1033,9 +1073,13 @@ class JointPanel(QWidget):
         allrow.addWidget(more)
         allrow.addStretch(1)
         allrow.addWidget(self.save_btn)
-        g.addLayout(allrow, 6, 0, 1, 2)
-        g.setRowStretch(7, 1)
+        g.addLayout(allrow, 8, 0, 1, 2)
+        g.setRowStretch(9, 1)
         self.sweep_start_btn.clicked.connect(self._sweep_start)
+        self.zero_src.currentIndexChanged.connect(self._zero_src_changed)
+        self.zero_fetch_btn.clicked.connect(self._zero_fetch)
+        self.zero_file_btn.clicked.connect(self._zero_file)
+        self.zero_cmp_btn.clicked.connect(self._zero_cmp)
         self.sweep_end_btn.clicked.connect(self._sweep_end)
         self.sweep_cancel_btn.clicked.connect(self._sweep_cancel)
 
@@ -1054,6 +1098,95 @@ class JointPanel(QWidget):
         self.zero_all_btn.clicked.connect(self._zero_all)
         return w
 
+    # ---- 영점 세트
+    def _zero_rows_text(self):
+        rows = self.app.zero_set_rows()
+        lines = []
+        for r in rows:
+            d = "—" if r["diff"] is None else f"{r['diff']:+.2f}°"
+            lines.append(f"{r['short']:<15s} {d}")
+        return "\n".join(lines)
+
+    def _zero_src_changed(self, _i):
+        app = self.app
+        src = self.zero_src.currentData()
+        if src == app.cfg.zero_source:
+            return
+        if src == "team" and (app.cfg.team_zero or {}).get("joints"):
+            text = (f"'{app.zero_source_label('team')}'으로 바꿉니다. 관절마다 각도 읽음이 아래만큼 바뀝니다\n"
+                    "(같은 자세에서 팀 영점으로 읽은 각도 − 이 PC 영점으로 읽은 각도):\n\n" + self._zero_rows_text()
+                    + "\n\n'이 PC 영점'은 지워지지 않아 언제든 되돌릴 수 있습니다. 팀 영점을 쓰는 동안에는 영점 편집이 잠깁니다."
+                    "\n바꿀까요?")
+            if QMessageBox.question(self, "영점 세트", text, QMessageBox.Yes | QMessageBox.No,
+                                    QMessageBox.No) != QMessageBox.Yes:
+                self._sync_zero_src()
+                return
+        err = app.set_zero_source(src)
+        if err:
+            self._show(err, True)
+            self._sync_zero_src()
+            return
+        self._show(f"영점 세트: {app.zero_source_label()}. '설정 저장'을 누르면 다음에 켤 때도 이 세트를 씁니다", False)
+
+    def _sync_zero_src(self):
+        app = self.app
+        self.zero_src.blockSignals(True)
+        self.zero_src.setItemText(1, app.cfg.team_zero_label() if (app.cfg.team_zero or {}).get("joints")
+                                  else "가동범위 기반 팀 영점 (아직 안 가져옴)")
+        self.zero_src.setCurrentIndex(max(0, self.zero_src.findData(app.cfg.zero_source)))
+        self.zero_src.blockSignals(False)
+
+    def _zero_fetch(self):
+        if self._do(self.app.start_fetch_team_zero):
+            return
+        self._show("팀 레포에서 legs/calibration.json을 받는 중…", False)
+
+    def _zero_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "팀 calibration.json 고르기", "", "JSON (*.json)")
+        if not path:
+            return
+        err, note = self.app.import_team_zero_file(path)
+        self._show(err or note, bool(err))
+        self._sync_zero_src()
+
+    def _zero_cmp(self):
+        app = self.app
+        if not (app.cfg.team_zero or {}).get("joints"):
+            self._show("팀 영점을 아직 가져오지 않았습니다 ('팀 레포에서 가져오기')", True)
+            return
+        tz = app.cfg.team_zero
+        head = (f"지금 쓰는 세트: {app.zero_source_label()}\n"
+                f"팀 영점: {tz.get('source', '')} {tz.get('path', '')} · 커밋 {tz.get('file_commit') or '-'} "
+                f"({tz.get('file_date') or '-'}) · 가져온 때 {tz.get('imported_at', '-')}\n\n"
+                "관절마다 '팀 영점으로 읽은 각도 − 이 PC 영점으로 읽은 각도' (같은 자세):\n\n")
+        QMessageBox.information(self, "영점 비교", head + self._zero_rows_text())
+
+    def _refresh_zero_src(self):
+        app = self.app
+        tf = app.team_fetch
+        if tf and tf.get("state") in ("done", "error"):
+            self._show(tf["msg"], tf["state"] == "error")
+            app.team_fetch = None
+        self._sync_zero_src()
+        has_team = bool((app.cfg.team_zero or {}).get("joints"))
+        busy = app.walk.active or app.policy.active or app.sweep_active
+        self.zero_src.setEnabled(not busy)
+        self.zero_fetch_btn.setEnabled(not (tf and tf.get("state") == "running"))
+        self.zero_cmp_btn.setEnabled(has_team)
+        rows = [r for r in app.zero_set_rows() if r["diff"] is not None]
+        big = max(rows, key=lambda r: abs(r["diff"]), default=None)
+        diff = (f" · 두 영점 차이 최대 {abs(big['diff']):.1f}° ({big['short']})" if big else "")
+        if tf and tf.get("state") == "running":
+            txt = f"<span style='color:{C['warning']}'>팀 레포에서 받는 중…</span>"
+        elif app.cfg.zero_source == "team":
+            txt = (f"<span style='color:{C['real']}'><b>지금: {app.zero_source_label()}</b></span>{diff} · "
+                   "영점 편집 잠김 (이 PC 영점으로 바꾸면 풀림)")
+        elif has_team:
+            txt = f"지금: <b>이 PC 영점</b>{diff}"
+        else:
+            txt = "지금: <b>이 PC 영점</b> · 팀 영점은 아직 가져오지 않았습니다 ('팀 레포에서 가져오기')"
+        self.zero_src_status.setText(txt)
+
     def _set_zero_spin_limit(self, which):
         info = self.app.infos.get(self.name)
         if info is None or info.lo is None:
@@ -1071,7 +1204,7 @@ class JointPanel(QWidget):
             self, "방향 모두 확인함",
             "아래 관절 모두, 토크를 켜고 +5°를 줬을 때 실물이 시뮬(오른쪽 3D)과\n"
             "같은 쪽으로 움직이는 것을 확인했습니까?\n\n" + ", ".join(missing) +
-            "\n\n'예'를 누르면 '실물로 확인함'으로 표시합니다. 보행 테스트는 12개 모두 표시돼 있어야 시작합니다.\n"
+            "\n\n'예'를 누르면 '실물로 확인함'으로 표시합니다. 정책 보행은 12개 모두 표시돼 있어야 시작합니다.\n"
             "('설정 저장'을 눌러야 파일에 남습니다)")
         if r != QMessageBox.Yes:
             return
@@ -1089,22 +1222,35 @@ class JointPanel(QWidget):
                                               if skipped else ""), False)
 
     def _sweep_start(self):
-        if self._do(self.app.sweep_start):
+        if self._do(self.app.sweep_start, self.name):
             return
-        self._show("기록 중: 힘을 푼 채 관절을 손으로 양쪽 기구 끝까지 천천히 돌린 뒤 '끝 → 영점 계산'", False)
+        j = self.app.cfg.joint(self.name)
+        self._show(f"{j.short} 기록 중: 손으로 양쪽 기구 끝까지 천천히 훑은 뒤 '끝 → 영점 계산·적용' "
+                   f"({sweep_hint(j.short)})", False)
 
     def _sweep_end(self):
-        res = self.app.sweep_finish()
-        dlg = SweepDialog(res, self.window())
-        if dlg.exec() != QDialog.Accepted:
-            self._show("가동범위 기록 결과를 적용하지 않았습니다 (영점 그대로)", False)
+        r = self.app.sweep_finish()
+        if r is None:
             return
-        choices = dlg.choices()
-        if not choices:
-            self._show("체크한 관절이 없어 영점을 바꾸지 않았습니다", False)
+        title = "가동범위 기반 영점"
+        if r["applied"]:
+            self._show(f"{r['short']} 영점 적용 ({r['msg']}). '설정 저장'을 눌러야 파일에 남습니다", False)
+            QMessageBox.information(self, title, sweep_text(r) + "\n\n영점을 적용했습니다. '설정 저장'을 눌러야 파일에 남습니다.")
             return
-        done = self.app.apply_sweep(choices)
-        self._show(f"영점 설정 {len(done)}개 ({', '.join(done)}). '설정 저장'을 눌러야 파일에 남습니다", False)
+        if r["status"] in ("wide", "one") and r["cands"]:
+            ans = QMessageBox.question(self, title, sweep_text(r) + "\n\n그래도 이 영점을 적용할까요?",
+                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans == QMessageBox.Yes:
+                err = self.app.sweep_apply_anyway(r)
+                if err:
+                    self._show(err, True)
+                else:
+                    self._show(f"{r['short']} 영점 적용 (확인 후). '설정 저장'을 눌러야 파일에 남습니다", False)
+                return
+            self._show(f"{r['short']}: 영점을 바꾸지 않았습니다", False)
+            return
+        QMessageBox.warning(self, title, sweep_text(r) + "\n\n영점을 바꾸지 않았습니다.")
+        self._show(f"{r['short']}: 영점을 바꾸지 않았습니다 ({r['msg']})", True)
 
     def _sweep_cancel(self):
         self.app.sweep_cancel()
@@ -1120,24 +1266,44 @@ class JointPanel(QWidget):
         self.sweep_start_btn.setEnabled(connected and not active)
         self.sweep_end_btn.setEnabled(active)
         self.sweep_cancel_btn.setEnabled(active)
-        if active and use_real:
-            self.btn_on.setEnabled(False)
         j = app.cfg.joint(self.name)
+        if active and use_real and app.sweep_joint == self.name:
+            self.btn_on.setEnabled(False)
         if active:
-            sp = app.sweep_span(self.name)
-            if j.stop_lo_deg is None and j.stop_hi_deg is None:
-                ends = "기구 끝 없음"
-            elif j.stop_lo_deg is None or j.stop_hi_deg is None:
-                ends = "한쪽 끝만"
+            pg = app.sweep_progress()
+            self.sweep_start_btn.setText(f"기록 중: {pg['short']}")
+            sp, ms = pg["span"], pg["model_span"]
+            txt = f"<span style='color:{C['warning']}'>● {pg['short']} 기록 중 {pg['elapsed']:.0f} s</span>"
+            if sp is None:
+                txt += " · 아직 기록 없음 (관절을 움직이세요)"
+            elif ms is None:
+                txt += f" · 기록 폭 {sp:.1f}°"
             else:
-                ends = f"기구 {j.stop_hi_deg - j.stop_lo_deg:.1f}°"
-            self.sweep_status.setText(f"<span style='color:{C['warning']}'>● 기록 중 {app.now() - app.sweep_t0:.0f} s</span>"
-                                      f" · {j.short} 폭 {0.0 if sp is None else sp:.1f}° / {ends}"
-                                      " (나머지는 관절 표 알림 칸)")
-        elif connected:
-            self.sweep_status.setText("힘 푼 채 '시작' → 관절을 양쪽 기구 끝까지 → 다리 펴고 '끝'")
+                diff = sp - ms
+                ok = -app.SWEEP_NARROW_DEG <= diff <= app.SWEEP_WIDE_DEG
+                col = C["good"] if ok else (C["warning"] if diff < 0 else C["serious"])
+                txt += (f" · 기록 폭 <span style='color:{col}'><b>{sp:.1f}°</b></span> / 모델 {ms:.1f}° ({diff:+.1f}°)"
+                        + (" ✓ 끝까지 갔으면 '끝'" if ok else (" (양쪽 끝까지 더)" if diff < 0 else " (모델보다 넓음)")))
+            if pg["q_range"] is not None and pg["stop_lo"] is not None and pg["stop_hi"] is not None:
+                txt += (f"<br>지금 영점으로 본 기록 범위 {pg['q_range'][0]:+.1f}° ~ {pg['q_range'][1]:+.1f}° "
+                        f"(모델 {pg['stop_lo']:+.1f}° ~ {pg['stop_hi']:+.1f}°)")
+            if pg["name"] != self.name:
+                txt += f"<br>지금 고른 관절({j.short})이 아니라 {pg['short']}를 기록 중입니다"
+            self.sweep_status.setText(txt)
         else:
-            self.sweep_status.setText("실물 로봇에 연결하면 쓸 수 있습니다")
+            self.sweep_start_btn.setText(f"가동범위 기반 영점 세팅 시작 ({j.short})")
+            lo, hi = j.stop_lo_deg, j.stop_hi_deg
+            if not connected:
+                self.sweep_status.setText("실물 로봇에 연결하면 쓸 수 있습니다")
+            elif lo is None or hi is None:
+                self.sweep_status.setText(f"{j.short}: 기구 끝 각도가 " + ("없습니다" if lo is None and hi is None else
+                                                                       "한쪽만 있습니다 (폭으로 확인할 수 없음)"))
+            else:
+                team = TEAM_SPAN_DEG.get(j.name)
+                self.sweep_status.setText(
+                    f"{j.short}: 힘 푼 채 '시작' → 손으로 양쪽 기구 끝까지 → '끝'. 모델 폭 {hi - lo:.1f}° "
+                    f"({lo:+.1f}° ~ {hi:+.1f}°)" + (f", 팀 실측 {team:.1f}°" if team is not None else "")
+                    + f" · {sweep_hint(j.short)}")
 
     # ------------------------------------------------------------------ 정책 보행 탭
     def _build_policy_tab(self):
@@ -1277,8 +1443,9 @@ class JointPanel(QWidget):
                 "끄면 드라이버 한계 18 A까지 나옵니다 (무릎·고관절 약 18 N·m, 발목 약 23 N·m, 12 A SMPS 과부하 위험).\n"
                 "시작할 때의 값으로 정해지고, 정책 보행 중에는 바꿀 수 없습니다.")
         self.pw_torque.blockSignals(False)
+        self.pw_torque.setEnabled(not pw.active and not pw.trained_clamp)    # 화면 갱신을 기다리지 않고 바로 잠금
         tip = info.get("tip", "").replace("\n", " ")
-        extra = (" 정책을 켜면 무릎이 5–15° 펴집니다 (서기 자세보다 덜 굽힌 자세를 고름, 정상)."
+        extra = (" 정책을 켜면 고관절·무릎이 몇 도(정책마다 2–15°) 펴집니다 (서기 자세보다 덜 굽힌 자세를 고름, 정상)."
                  if pw.trained_clamp else "")
         self.pw_policy_note.setText(tip + extra)
 
@@ -1312,11 +1479,12 @@ class JointPanel(QWidget):
         self._pw_cmd()
         text = (f"Radxa에서 정책 보행을 시작합니다.\n\n"
                 f"· 정책: {pw.policy_name}\n"
+                f"· 영점: {self.app.zero_source_label()}\n"
                 "· 지금 자세에서 서기 자세(무릎 22.9°)까지 4초 동안 움직이고 유지합니다.\n"
                 "· 정책은 '정책 켜기'를 눌러야 켜집니다 (발이 바닥에 닿은 뒤, 하네스를 느슨하게).\n"
                 f"· 정책을 켜면 앞으로 {pw.command[0]:.2f} m/s로 걷습니다 (옆걸음·회전 없음).\n"
                 + (f"· 토크 한계 {pw.limit_nm:g} N·m (정책이 학습한 Radxa 목표 자르기)\n"
-                   "· 정책을 켜면 무릎이 5–15° 펴집니다 (정상)\n" if pw.trained_clamp else
+                   "· 정책을 켜면 고관절·무릎이 몇 도(2–15°) 펴집니다 (정상)\n" if pw.trained_clamp else
                    f"· 토크 한계 6 N·m: {'켬 (Radxa가 목표를 잘라서)' if pw.clamp_on else '끔 (드라이버 18 A까지)'}\n")
                 + f"· 자동 정지: 기울기 {TILT_LIMIT_DEG:g}°, 추종 오차 {TRACK_LIMIT_DEG:g}°·{TRACK_TIME_S:g}초, "
                   f"버스 전압 {VBUS_STOP_V:g} V 미만\n"
@@ -1709,7 +1877,8 @@ class JointPanel(QWidget):
         info = app.infos.get(name)
         self.val["range"].setText("모델에 없음" if info is None else "제한 없음" if info.lo is None else
                                   f"{math.degrees(info.lo):+.1f} ~ {math.degrees(info.hi):+.1f}°")
-        cal = "보정" if j.calibrated else f"<span style='color:{C['uncal']}'>미보정</span>"
+        cal = ("보정" + (" (팀)" if app.cfg.zero_source == "team" else "")) if j.calibrated else \
+            f"<span style='color:{C['uncal']}'>미보정</span>"
         self.val["cal"].setText(f"{cal} · {j.direction:+d}")
         self.val["cal"].setToolTip(f"zero_turn {j.zero_turn:.5f} turn" if j.calibrated else "영점 없음")
         self.val["raw"].setText("—" if ns.pos is None or not on else f"{ns.pos:.3f} t  k{ns.k:+d}")
@@ -1736,10 +1905,12 @@ class JointPanel(QWidget):
             self.send_real.setChecked(app.send_real)
         self._refresh_sweep(connected, use_real)
         self._refresh_policy()
+        self._refresh_zero_src()
         self.st_tab.refresh()
         self._refresh_imu()
         if app.walk.active or app.policy.active:     # 보행 중에는 관절별 명령·영점 변경을 막음 ('힘 풀기'는 그대로 → 중단)
-            for b in [self.btn_on, self.btn_clear, self.rel_go, self.abs_go, self.abs_zero, self.zero_btn,
+            for b in [self.btn_on, self.btn_on_all, self.btn_zero_all_move, self.btn_clear, self.rel_go, self.abs_go,
+                      self.abs_zero, self.zero_btn,
                       self.clear_zero_btn, self.dir_p, self.dir_m, self.dir_chk, self.dir_all_btn,
                       self.sweep_start_btn, self.zero_all_btn, self.send_real] + self.jog_btns:
                 b.setEnabled(False)
@@ -1747,6 +1918,11 @@ class JointPanel(QWidget):
             self.send_real.setEnabled(True)
             self.dir_chk.setEnabled(True)
             self.dir_all_btn.setEnabled(True)
+            self.btn_on_all.setEnabled(True)
+            self.btn_zero_all_move.setEnabled(True)
+        if app.cfg.zero_source != "pc":              # 팀 영점을 쓰는 중에는 영점 편집을 잠금
+            for b in (self.zero_btn, self.clear_zero_btn, self.zero_all_btn, self.sweep_start_btn):
+                b.setEnabled(False)
 
     def refresh_plots(self):
         self.plots.update_data(self.app.series(self.name, self.plots.window))

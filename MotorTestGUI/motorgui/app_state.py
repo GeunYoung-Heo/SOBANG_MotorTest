@@ -2,16 +2,26 @@
 
 명령 메서드는 실패하면 이유 문자열을, 성공하면 None을 돌려준다.
 """
+import json
 import math
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import threading
 import time
+from pathlib import Path
+from datetime import datetime
 from collections import deque
 
 import mujoco
 import numpy as np
 
 from .can_link import CanLink
-from .commander import Commander
-from .config import TURN_TO_JOINT_DEG
+from .commander import Commander, move_duration
+from .config import (GUI_ROOT, TEAM_CALIB_PATH, TEAM_REPO_URL, TEAM_SPAN_DEG, TEAM_ZERO_PATH, TURN_TO_JOINT_DEG,
+                     ZERO_SOURCE_KO, load_team_zero, parse_team_calibration)
 from .imu import roll_pitch_yaw, tilt_data, tilt_matrix
 from .policy_walk import PolicyWalk
 from .sim import SimRobot, joint_infos, load_model
@@ -46,7 +56,9 @@ class App:
         self.range_rec = {n: [math.inf, -math.inf] for n in cfg.names}
         self.logs = deque(maxlen=1000)
         self.dirty = False
-        self.sweep_active = False              # 가동범위 기록 중
+        self.sweep_active = False              # 가동범위 기반 영점: 기록 중
+        self.team_fetch = None                 # 팀 영점 가져오기 (백그라운드): {"state": running/done/error, "msg"}
+        self.sweep_joint = None                # 그 관절 이름
         self.sweep_t0 = 0.0
         self._follow = {}
         self._sim_hold = {}
@@ -244,8 +256,8 @@ class App:
             ns = self.link.nodes[j.node]
             if not ns.online(t) or ns.pos is None:
                 return f"{j.short}: node {j.node} 응답 없음 (연결 상태 확인)"
-            if self.sweep_active:
-                return "가동범위 기록 중에는 토크를 켜지 않습니다 (먼저 '끝' 또는 '취소')"
+            if self.sweep_active and name == self.sweep_joint:
+                return f"{j.short}의 가동범위를 기록하는 중이라 토크를 켜지 않습니다 (먼저 '끝' 또는 '취소')"
             self.link.send_enable(j.node)
             self.cmdr.hold(name, j.q_from_turn(ns.pos, ns.k), t, real=True)
             self.log(f"{j.short}: 토크 켜기 (node {j.node}, 지금 위치 유지)")
@@ -339,6 +351,81 @@ class App:
                  f"{'' if tg.real else ', 시뮬만'})")
         return None
 
+    # ------------------------------------------------------------------ 모든 관절
+    def enable_all(self):
+        """연결된 모든 관절 토크 켜기 (관절마다 지금 위치 유지, '토크 켜기'와 같음).
+
+        돌려줌: (켠 관절 짧은 이름 목록, 이미 켜진 관절 목록, [(관절, 이유)] 못 켠 관절)."""
+        busy = self._walk_busy()
+        if busy:
+            return [], [], [("전체", busy)]
+        done, already, skipped = [], [], []
+        for name in self.cfg.names:
+            j = self.cfg.joint(name)
+            tg = self.cmdr.get(name)
+            if tg is not None and tg.real == self._use_real(name):
+                already.append(j.short)
+                continue
+            err = self.enable(name)
+            if err:
+                skipped.append((j.short, err))
+            else:
+                done.append(j.short)
+        self.log(f"모든 관절 힘 주기: 켬 {len(done)}개" + (f", 이미 켜짐 {len(already)}개" if already else "")
+                 + (f", 못 켬 {len(skipped)}개 ({', '.join(s for s, _ in skipped)})" if skipped else ""))
+        return done, already, skipped
+
+    def plan_zero_all(self):
+        """'모든 관절 0°로 이동' 계획. 토크가 켜진(목표가 있는) 관절만, 영점이 있는 관절만 움직인다.
+
+        돌려줌: (계획 [{name, short, q_now, q_to, dist} (deg)], [(관절, 이유)] 건너뛸 관절, 걸리는 시간 s).
+        목표 0°는 '범위 여유' 때문에 범위 끝이 0°인 관절(무릎)에서는 ∓여유°가 된다 (관절별 '0°로'와 같음)."""
+        t = self.now()
+        plan, skipped = [], []
+        margin = math.radians(self.cfg.limit_margin_deg)
+        for name in self.cfg.names:
+            j = self.cfg.joint(name)
+            tg = self.cmdr.get(name)
+            if tg is None:
+                if self.online(name) or not self._use_real(name):
+                    skipped.append((j.short, "토크 꺼짐"))
+                continue
+            if tg.real and not self.closed_loop(name):
+                skipped.append((j.short, f"아직 위치 제어가 아님 ({P.state_text(self.node(name).state)})"))
+                continue
+            if tg.real and not j.calibrated:
+                skipped.append((j.short, "영점 없음"))
+                continue
+            info = self.infos.get(name)
+            q_to = 0.0 if info is None or not (j.calibrated or not tg.real) else info.clamp(0.0, margin)
+            q_now = tg.eval(t)
+            plan.append({"name": name, "short": j.short, "q_now": math.degrees(q_now), "q_to": math.degrees(q_to),
+                         "dist": abs(math.degrees(q_to - q_now))})
+        dmax = max((p["dist"] for p in plan), default=0.0)
+        T = move_duration(math.radians(dmax), math.radians(self.cfg.max_speed_dps))
+        return plan, skipped, T
+
+    def move_all_zero(self):
+        """토크가 켜진 모든 관절을 0°로 같이 출발·같이 도착시킨다 (가장 많이 움직이는 관절의 최고 속도 = 이동 설정의
+        속도). '한 번 최대' 제한은 적용하지 않는다 (화면에서 거리를 보여 주고 확인을 받음). 보호 정지는 그대로."""
+        busy = self._walk_busy()
+        if busy:
+            return busy
+        plan, skipped, T = self.plan_zero_all()
+        if not plan:
+            why = {}
+            for _, r in skipped:
+                why[r] = why.get(r, 0) + 1
+            return "0°로 움직일 관절이 없습니다 (먼저 '모든 관절 힘 주기')" + \
+                (": " + ", ".join(f"{r} {c}개" for r, c in why.items()) if why else "")
+        t = self.now()
+        for p in plan:
+            self.cmdr.move_timed(p["name"], math.radians(p["q_to"]), t, T)
+        far = max(plan, key=lambda p: p["dist"])
+        self.log(f"모든 관절 0°로 이동: {len(plan)}개, {T:.1f} s (가장 많이 {far['short']} {far['dist']:.1f}°)"
+                 + (f", 건너뜀 {', '.join(s for s, _ in skipped)}" if skipped else ""))
+        return None
+
     # ------------------------------------------------------------------ 영점·방향
     def set_angle_here(self, name, deg):
         """지금 실측 위치를 관절 각도 deg로 정의 (zero_turn 계산)."""
@@ -351,7 +438,9 @@ class App:
             return f"{j.short}: 실측 위치가 없습니다 (연결 확인)"
         if self.cmdr.get(name) is not None and self.cmdr.get(name).real:
             return f"{j.short}: 토크가 켜진 동안에는 영점을 바꾸지 않습니다 (먼저 '힘 풀기')"
-        j.zero_turn = ns.pos + ns.k - j.direction * deg / TURN_TO_JOINT_DEG
+        if self.cfg.zero_source != "pc":
+            return self.TEAM_ZERO_LOCKED
+        j.zero_turn = j.zero_turn_pc = ns.pos + ns.k - j.direction * deg / TURN_TO_JOINT_DEG
         self.range_rec[name] = [math.inf, -math.inf]
         self.dirty = True
         self.log(f"{j.short}: 지금 자세 = {deg:+.2f}°로 영점 설정 (zero_turn {j.zero_turn:.5f})")
@@ -423,7 +512,9 @@ class App:
         j = self.cfg.joint(name)
         if self.cmdr.get(name) is not None and self.cmdr.get(name).real:
             return f"{j.short}: 토크가 켜진 동안에는 영점을 지우지 않습니다"
-        j.zero_turn = None
+        if self.cfg.zero_source != "pc":
+            return self.TEAM_ZERO_LOCKED
+        j.zero_turn = j.zero_turn_pc = None
         self.link.nodes[j.node].k = 0
         self.range_rec[name] = [math.inf, -math.inf]
         self.dirty = True
@@ -448,33 +539,174 @@ class App:
         for n in self.range_rec:
             self.range_rec[n] = [math.inf, -math.inf]
 
-    # ------------------------------------------------------------------ 가동범위 훑어서 영점
-    # '시작' -> 힘을 푼 채 관절을 손으로 양쪽 기구 끝까지 돌림 -> '끝'. 엔코더 최소/최대(모터 turn)가
-    # 기구 끝 각도(JointCfg.stop_lo_deg / stop_hi_deg)라고 보고 영점을 계산한다.
-    # 양 끝이 다 있으면 두 영점의 평균을 쓴다 (손으로 끝에 밀어붙인 만큼 넘어간 양이 양쪽에서 상쇄됨).
-    SWEEP_SPAN_TOL_DEG = 3.0     # 기록 폭과 기구 끝 사이 폭의 차이가 이 안이면 '일치'
+    # ------------------------------------------------------------------ 영점 세트 (이 PC / 가동범위 기반 팀)
+    TEAM_ZERO_LOCKED = ("가동범위 기반 팀 영점을 쓰는 중에는 영점을 바꾸지 않습니다 "
+                        "('영점·방향 설정' 탭 맨 위에서 '이 PC 영점'으로 바꾼 뒤에)")
 
-    def sweep_start(self):
+    def set_zero_source(self, src):
+        """지금 쓰는 영점 세트를 바꾼다 ("pc" / "team"). 토크가 켜진 관절이 있으면 거부 (영점이 바뀌면 관절이 움직임)."""
+        if src not in ZERO_SOURCE_KO:
+            return f"모르는 영점 세트: {src}"
+        if src == self.cfg.zero_source:
+            return None
+        busy = self._walk_busy()
+        if busy:
+            return busy
+        if self.sweep_active:
+            return "가동범위 기록 중에는 영점 세트를 바꾸지 않습니다 ('끝' 또는 '취소' 뒤에)"
+        on = [self.cfg.joint(n).short for n in self.cfg.names
+              if self.closed_loop(n) or (self.cmdr.get(n) is not None and self.cmdr.get(n).real)]
+        if on:
+            return ("토크가 켜진 관절이 있습니다 (" + ", ".join(on) + "). 영점이 바뀌면 같은 목표에서 관절이 움직이니 "
+                    "먼저 모두 힘을 푸세요")
+        if src == "team" and not (self.cfg.team_zero or {}).get("joints"):
+            return "팀 영점을 아직 가져오지 않았습니다 ('팀 레포에서 가져오기')"
+        missing = self.cfg.apply_zero_source(src)
+        self.cmdr.clear_all()                  # 시뮬 전용 목표도 새 영점 기준으로 다시 잡게
+        self.reset_range_rec()
+        self.dirty = True
+        rows = self.zero_set_rows()
+        big = max((r for r in rows if r["diff"] is not None), key=lambda r: abs(r["diff"]), default=None)
+        self.log(f"영점 세트 → {self.zero_source_label()}"
+                 + (f" (이 PC 영점과 최대 {abs(big['diff']):.1f}° 차이, {big['short']})" if big else "")
+                 + (f"; 팀 값이 없어 이 PC 영점 그대로: {', '.join(missing)}" if missing and src == "team" else ""))
+        return None
+
+    def zero_source_label(self, src=None):
+        src = src or self.cfg.zero_source
+        return self.cfg.team_zero_label() if src == "team" else ZERO_SOURCE_KO["pc"]
+
+    def zero_set_rows(self):
+        """관절별 비교: [{name, short, pc, team, diff}] (diff = 같은 자세에서 팀 영점으로 읽은 각도 − 이 PC 영점 [deg])."""
+        out = []
+        for j in self.cfg.joints:
+            out.append({"name": j.name, "short": j.short, "pc": j.zero_turn_pc, "team": self.cfg.team_zero_turn(j),
+                        "diff": self.cfg.zero_set_diff_deg(j)})
+        return out
+
+    def import_team_zero(self, data, src):
+        """팀 calibration.json 내용을 config/team_zero.json으로 저장하고 쓰게 한다. src: 출처 정보 dict.
+        팀 영점을 쓰는 중이면 새 값을 바로 적용 (토크가 켜져 있으면 다음에 세트를 바꿀 때 적용). 돌려줌: (오류, 안내)."""
+        joints, probs = parse_team_calibration(data, self.cfg.names)
+        if not joints:
+            return "팀 영점 파일에 쓸 수 있는 관절이 없습니다" + (f" ({'; '.join(probs)})" if probs else ""), None
+        info = dict(src)
+        info.update({"imported_at": datetime.now().isoformat(timespec="seconds"), "joints": joints, "problems": probs,
+                     "note": "enc_ref = 관절 0° 자세의 엔코더 위치 소수부 [motor turn] (팀 auto_zero.py, 기구 끝 기준)"})
+        path = self.cfg.path.parent / TEAM_ZERO_PATH.name
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(info, indent=1, ensure_ascii=False), encoding="utf-8")
+        except OSError as e:
+            return f"팀 영점을 저장하지 못했습니다: {e}", None
+        old = self.cfg.team_zero
+        self.cfg.team_zero = load_team_zero(path)
+        note = f"팀 영점 {len(joints)}개 관절 가져옴 ({self.cfg.team_zero_label()})"
+        if probs:
+            note += " · 뺀 관절: " + "; ".join(probs)
+        if self.cfg.zero_source == "team":
+            on = [n for n in self.cfg.names if self.closed_loop(n) or
+                  (self.cmdr.get(n) is not None and self.cmdr.get(n).real)]
+            if on:
+                self.cfg.team_zero = old
+                return "팀 영점을 쓰는 중이고 토크가 켜진 관절이 있어 새 값을 적용하지 않았습니다 (모두 힘 푼 뒤 다시)", None
+            self.cfg.apply_zero_source("team")
+            self.cmdr.clear_all()
+            self.reset_range_rec()
+            note += " · 새 값을 바로 적용함"
+        self.log(note)
+        return None, note
+
+    def import_team_zero_file(self, path):
+        """내 컴퓨터의 팀 calibration.json 파일에서."""
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return f"파일을 읽지 못했습니다: {e}", None
+        return self.import_team_zero(data, {"source": "파일", "path": str(path), "file_commit": "",
+                                            "file_date": datetime.fromtimestamp(Path(path).stat().st_mtime)
+                                            .strftime("%Y-%m-%d")})
+
+    def start_fetch_team_zero(self):
+        """팀 레포(비공개, git 자격 증명 필요)의 main에서 legs/calibration.json을 받아 온다 (백그라운드, 수 초).
+        끝나면 self.team_fetch["state"]가 done/error. GUI는 그동안 계속 돈다 (Radxa 감시가 끊기지 않게)."""
+        if self.team_fetch and self.team_fetch.get("state") == "running":
+            return "이미 가져오는 중입니다"
+        self.team_fetch = {"state": "running", "msg": "팀 레포에서 받는 중…"}
+        threading.Thread(target=self._fetch_team_zero, daemon=True, name="team-zero").start()
+        return None
+
+    def _fetch_team_zero(self):
+        tmp = tempfile.mkdtemp(prefix="team_zero_")
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        kw = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=90,
+                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            r = subprocess.run(["git", "-c", "core.longpaths=true", "clone", "--depth", "1", "--filter=blob:none",
+                                "--no-checkout", TEAM_REPO_URL, tmp], **kw)
+            if r.returncode != 0:
+                raise RuntimeError("git clone 실패: " + (r.stderr or "").strip().splitlines()[-1:][0]
+                                   if (r.stderr or "").strip() else f"git clone 실패 ({r.returncode})")
+            show = subprocess.run(["git", "-C", tmp, "show", f"HEAD:{TEAM_CALIB_PATH}"], **kw)
+            if show.returncode != 0:
+                raise RuntimeError(f"팀 레포에 {TEAM_CALIB_PATH}가 없습니다")
+            head = subprocess.run(["git", "-C", tmp, "log", "-1", "--format=%h|%cs|%s"], **kw).stdout.strip()
+            h, date, subj = (head.split("|", 2) + ["", "", ""])[:3]
+            data = json.loads(show.stdout)
+            err, note = self.import_team_zero(data, {"source": TEAM_REPO_URL, "path": TEAM_CALIB_PATH,
+                                                     "file_commit": h, "file_date": date, "head_subject": subj})
+            self.team_fetch = {"state": "error" if err else "done", "msg": err or note}
+        except FileNotFoundError:
+            self.team_fetch = {"state": "error", "msg": "git이 없습니다 ('파일에서' 버튼으로 팀 calibration.json을 고르세요)"}
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            self.team_fetch = {"state": "error", "msg": f"팀 영점을 받지 못했습니다: {e}"}
+        finally:
+            shutil.rmtree(tmp, onerror=lambda f, pth, _e: (os.chmod(pth, stat.S_IWRITE), f(pth)))
+
+    # ------------------------------------------------------------------ 가동범위 기반 영점 (관절 하나씩)
+    # '가동범위 기반 영점 세팅 시작' -> 그 관절의 힘을 푼 채 손으로 양쪽 기구 끝까지 훑음 -> '끝 → 영점 계산·적용'.
+    # 엔코더 최소/최대(모터 turn)를 기구 끝 각도(JointCfg.stop_lo_deg / stop_hi_deg, 기본 = MJCF 한계)로 보고,
+    # 두 끝에서 구한 영점의 평균을 쓴다. 실제 폭이 모델보다 넓으면(팀 실측 +0.7~+4.8°) 양쪽으로 넘어간 양이 상쇄되어,
+    # 한쪽 끝만 쓰는 것(팀 auto_zero)보다 오차가 작다 (남는 오차 = 두 끝에서 넘어간 양 차이의 절반).
+    # 폭이 모델 폭 −3°~+6° 안이면 바로 적용, 더 좁으면 적용하지 않음(끝까지 못 감), 더 넓으면 사람이 확인한 뒤에만 적용.
+    SWEEP_NARROW_DEG = 3.0
+    SWEEP_WIDE_DEG = 6.0
+    SWEEP_LOG = GUI_ROOT / "logs" / "zero_sweep.csv"
+
+    def sweep_start(self, name):
         busy = self._walk_busy()
         if busy:
             return busy
         if not self.link.connected:
             return "실물 로봇에 연결되어 있지 않습니다"
         if self.sweep_active:
-            return None
-        on = [self.cfg.joint(n).short for n in self.cfg.names if self.closed_loop(n)]
-        if on:
-            return "토크가 켜진 관절이 있습니다 (" + ", ".join(on) + "). 먼저 모두 힘을 푸세요"
+            return f"이미 {self.cfg.joint(self.sweep_joint).short} 가동범위를 기록하는 중입니다 ('끝' 또는 '취소')"
+        j = self.cfg.joint(name)
+        ns = self.node(name)
+        if not ns.online(self.now()) or ns.pos is None:
+            return f"{j.short}가 응답하지 않습니다"
+        tg = self.cmdr.get(name)
+        if self.closed_loop(name) or (tg is not None and tg.real):
+            return f"{j.short}의 토크가 켜져 있습니다. 먼저 이 관절의 힘을 푸세요 ('명령' 탭의 '힘 풀기')"
+        if self.cfg.zero_source != "pc":
+            return self.TEAM_ZERO_LOCKED
+        if not j.dir_checked:
+            return (f"{j.short}의 방향을 먼저 실물로 확인하세요 (토크 켜기 → +5° → '실물로 확인함'). "
+                    "방향이 틀리면 폭은 맞아도 영점이 틀립니다")
+        if j.stop_lo_deg is None and j.stop_hi_deg is None:
+            return f"{j.short}에 기구 끝 각도가 없습니다 (config/robot_config.json의 stop_lo_deg / stop_hi_deg)"
         self.link.start_record()
         self.sweep_active = True
+        self.sweep_joint = name
         self.sweep_t0 = self.now()
-        self.log("가동범위 기록 시작: 힘을 푼 채 관절을 손으로 양쪽 기구 끝까지 천천히 돌리세요")
+        self.log(f"{j.short}: 가동범위 기반 영점 시작. 힘을 푼 채 손으로 양쪽 기구 끝까지 천천히 훑으세요")
         return None
 
     def sweep_cancel(self):
         self.link.stop_record()
         self.sweep_active = False
-        self.log("가동범위 기록 취소 (영점 그대로)")
+        name, self.sweep_joint = self.sweep_joint, None
+        self.log(f"{'' if name is None else self.cfg.joint(name).short + ': '}가동범위 기록 취소 (영점 그대로)")
 
     def sweep_span(self, name):
         """이 관절의 기록 폭 [deg] (기록 없으면 None)."""
@@ -483,36 +715,87 @@ class App:
             return None
         return (ns.rec_pmax - ns.rec_pmin) * TURN_TO_JOINT_DEG
 
+    def sweep_progress(self):
+        """기록 중 화면 표시용: 관절, 경과 s, 기록 폭, 모델 폭, 지금 영점으로 본 기록 범위 [deg] (없으면 None)."""
+        if not self.sweep_active or self.sweep_joint is None:
+            return None
+        name = self.sweep_joint
+        j, ns = self.cfg.joint(name), self.node(name)
+        lo, hi = j.stop_lo_deg, j.stop_hi_deg
+        out = {"name": name, "short": j.short, "elapsed": self.now() - self.sweep_t0, "span": self.sweep_span(name),
+               "model_span": None if lo is None or hi is None else hi - lo, "stop_lo": lo, "stop_hi": hi,
+               "team_span": TEAM_SPAN_DEG.get(name), "q_range": None}
+        if out["span"] is not None and j.zero_turn is not None:
+            qa = j.direction * (ns.rec_pmin + ns.k - j.zero_turn) * TURN_TO_JOINT_DEG
+            qb = j.direction * (ns.rec_pmax + ns.k - j.zero_turn) * TURN_TO_JOINT_DEG
+            out["q_range"] = (min(qa, qb), max(qa, qb))
+        return out
+
     def sweep_finish(self):
+        """기록을 멈추고 영점을 계산한다. 폭이 맞으면(status ok) 바로 적용. 결과 dict (applied: 적용했는지)."""
         self.link.stop_record()
         self.sweep_active = False
-        res = [self._sweep_result(j) for j in self.cfg.joints]
-        n_ok = sum(r["status"] == "ok" for r in res)
-        self.log(f"가동범위 기록 끝 ({self.now() - self.sweep_t0:.0f} s): 양 끝 폭이 맞는 관절 {n_ok}개")
-        return res
+        name, self.sweep_joint = self.sweep_joint, None
+        if name is None:
+            return None
+        j = self.cfg.joint(name)
+        r = self._sweep_result(j)
+        r["applied"] = False
+        if r["status"] == "ok":
+            self._apply_sweep_zero(r)
+        else:
+            self.log(f"{j.short}: 가동범위 기록 끝 ({self.now() - self.sweep_t0:.0f} s) → 적용 안 함: {r['msg']}")
+        self._log_sweep(r)
+        return r
+
+    def sweep_apply_anyway(self, r):
+        """폭이 모델보다 넓거나 한쪽 끝만 있는 결과를 사람이 확인하고 적용할 때."""
+        if not r.get("cands") or r.get("applied"):
+            return "적용할 영점이 없습니다"
+        tg = self.cmdr.get(r["name"])
+        if self.closed_loop(r["name"]) or (tg is not None and tg.real):
+            return f"{r['short']}의 토크가 켜져 있어 영점을 바꾸지 않았습니다"
+        self._apply_sweep_zero(r)
+        self._log_sweep(r)
+        return None
+
+    def _apply_sweep_zero(self, r):
+        j = self.cfg.joint(r["name"])
+        if self.cfg.zero_source != "pc":           # 기록을 시작한 뒤 세트를 바꿨을 때
+            self.log(f"{j.short}: {self.TEAM_ZERO_LOCKED}")
+            return
+        j.zero_turn = j.zero_turn_pc = float(r["cands"][r["basis"]])
+        self.range_rec[r["name"]] = [math.inf, -math.inf]
+        self.dirty = True
+        r["applied"] = True
+        sh = r["shift"].get(r["basis"])
+        self.log(f"{j.short}: 가동범위 기반 영점 적용 (폭 {r['span']:.1f}°"
+                 + (f" / 모델 {r['model_span']:.1f}°" if r["model_span"] is not None else "")
+                 + (f", 각도 읽음 {sh:+.2f}° 바뀜" if sh is not None else "") + f", zero_turn {j.zero_turn:.5f})")
 
     def _sweep_result(self, j):
         """한 관절의 기록 결과와 영점 후보.
 
-        cands: {"lo"|"hi"|"avg": zero_turn}, basis: 기본 선택, apply: 기본으로 적용할지,
-        q_now: 후보 영점으로 본 지금 각도 [deg], shift: 지금 영점 대비 각도 읽음이 바뀌는 양 [deg].
+        cands: {"lo"|"hi"|"avg": zero_turn}, basis: 쓸 후보, status: ok / narrow / wide / one / still / none / bad /
+        nostop, q_now: 후보 영점으로 본 지금 각도 [deg], shift: 지금 영점 대비 각도 읽음이 바뀌는 양 [deg].
         """
         ns = self.link.nodes[j.node]
         lo, hi = j.stop_lo_deg, j.stop_hi_deg
         r = {"name": j.name, "short": j.short, "node": j.node, "stop_lo": lo, "stop_hi": hi,
              "span": self.sweep_span(j.name), "model_span": None if lo is None or hi is None else hi - lo,
-             "cands": {}, "basis": None, "apply": False, "status": "none", "msg": "", "q_now": {}, "shift": {}}
+             "team_span": TEAM_SPAN_DEG.get(j.name), "zero_old": j.zero_turn,
+             "cands": {}, "basis": None, "status": "none", "msg": "", "q_now": {}, "shift": {}}
         if r["span"] is None or ns.rec_n < 5:
             r["msg"] = "기록 없음 (응답 없는 관절)"
             return r
         if ns.session != self.link.rec_session.get(j.node, ns.session):
-            r["status"], r["msg"] = "bad", "기록 중에 끊겼다 다시 연결됨 (재부팅이면 값이 바뀜) → 다시 기록"
+            r["status"], r["msg"] = "bad", "기록 중에 드라이버가 끊겼다 다시 연결됨 (재부팅이면 값이 바뀜) → 다시 기록"
             return r
         if lo is None and hi is None:
-            r["status"], r["msg"] = "nostop", "기구 끝 없음 → '지금 자세 = 0°'로 영점"
+            r["status"], r["msg"] = "nostop", "기구 끝 각도 없음"
             return r
         if r["span"] < 5.0:
-            r["status"], r["msg"] = "still", "거의 안 움직임"
+            r["status"], r["msg"] = "still", "거의 안 움직임 → 다시 시작해서 양쪽 끝까지 훑으세요"
             return r
         d, k = j.direction, ns.k
         p_hi = (ns.rec_pmax if d > 0 else ns.rec_pmin) + k      # 관절 각도가 가장 컸을 때의 모터 위치
@@ -525,21 +808,20 @@ class App:
             r["cands"]["avg"] = 0.5 * (r["cands"]["lo"] + r["cands"]["hi"])
             r["basis"] = "avg"
             diff = r["span"] - r["model_span"]
-            if abs(diff) <= self.SWEEP_SPAN_TOL_DEG:
-                r["status"], r["apply"] = "ok", True
-                r["msg"] = f"양 끝 폭 일치 (차이 {diff:+.1f}°)"
+            if -self.SWEEP_NARROW_DEG <= diff <= self.SWEEP_WIDE_DEG:
+                r["status"], r["msg"] = "ok", f"폭이 모델과 맞음 ({diff:+.1f}°)"
             elif diff < 0:
-                r["status"] = "warn"
-                r["msg"] = f"기구 폭보다 {-diff:.1f}° 좁음 → 한쪽 끝까지 못 갔을 수 있음"
+                r["status"] = "narrow"
+                r["msg"] = (f"모델 폭보다 {-diff:.1f}° 좁음 → 한쪽 끝까지 못 간 것 같습니다. "
+                            "다시 시작해서 양쪽 끝에 닿을 때까지 훑으세요")
             else:
-                r["status"] = "warn"
-                r["msg"] = f"기구 폭보다 {diff:.1f}° 넓음 → 기구 끝 값·방향 확인"
+                r["status"] = "wide"
+                r["msg"] = (f"모델 폭보다 {diff:.1f}° 넓음 → 끝을 세게 눌렀거나, 다른 관절이 같이 움직였거나, "
+                            "기구 끝이 모델과 다를 수 있음")
         else:
             end = lo if lo is not None else hi
             r["basis"] = "lo" if lo is not None else "hi"
-            # 끝까지 갔는지 폭으로 확인할 수 없어서 기본은 체크 안 함 (다른 관절을 돌릴 때 같이 흔들렸을 수도 있음)
-            r["status"], r["apply"] = "one", False
-            r["msg"] = f"한쪽 끝({end:+.2f}°)만 있음 → 그 끝까지 댔다면 체크"
+            r["status"], r["msg"] = "one", f"한쪽 끝({end:+.2f}°)만 있어 폭으로 확인할 수 없음"
         p_now = (ns.pos if ns.pos is not None else ns.rec_pmax) + k
         for key, z in r["cands"].items():
             r["q_now"][key] = d * (p_now - z) * TURN_TO_JOINT_DEG
@@ -547,20 +829,24 @@ class App:
                 r["shift"][key] = d * (j.zero_turn - z) * TURN_TO_JOINT_DEG
         return r
 
-    def apply_sweep(self, choices):
-        """choices: {name: zero_turn}. 토크가 켜진 관절은 건너뜀. 바꾼 관절 이름(짧은) 목록을 돌려줌."""
-        done = []
-        for name, z in choices.items():
-            j = self.cfg.joint(name)
-            if self.cmdr.get(name) is not None and self.cmdr.get(name).real:
-                continue
-            j.zero_turn = float(z)
-            self.range_rec[name] = [math.inf, -math.inf]
-            done.append(j.short)
-            self.log(f"{j.short}: 가동범위 기록으로 영점 설정 (zero_turn {j.zero_turn:.5f})")
-        if done:
-            self.dirty = True
-        return done
+    def _log_sweep(self, r):
+        """logs/zero_sweep.csv에 한 줄 (가동범위 기반 영점을 언제 어떻게 잡았는지 남김)."""
+        try:
+            self.SWEEP_LOG.parent.mkdir(parents=True, exist_ok=True)
+            new = not self.SWEEP_LOG.exists()
+            b = r.get("basis")
+            f = lambda x, n=3: "" if x is None else f"{x:.{n}f}"
+            with open(self.SWEEP_LOG, "a", encoding="utf-8", newline="") as fh:
+                if new:
+                    fh.write("time,joint,node,status,applied,span_deg,model_span_deg,team_span_deg,stop_lo_deg,stop_hi_deg,"
+                             "zero_old_turn,zero_new_turn,shift_deg,q_now_deg\n")
+                fh.write(",".join([datetime.now().isoformat(timespec="seconds"), r["name"], str(r["node"]), r["status"],
+                                   str(bool(r.get("applied"))), f(r["span"], 2), f(r["model_span"], 2),
+                                   f(r["team_span"], 1), f(r["stop_lo"], 2), f(r["stop_hi"], 2), f(r["zero_old"], 5),
+                                   f(r["cands"].get(b) if b else None, 5), f(r["shift"].get(b) if b else None, 2),
+                                   f(r["q_now"].get(b) if b else None, 2)]) + "\n")
+        except OSError as e:
+            self.log(f"zero_sweep.csv에 쓰지 못함: {e}")
 
     # ------------------------------------------------------------------ 시뮬
     def sync_sim_to_real(self):

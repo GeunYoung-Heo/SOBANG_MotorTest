@@ -5,6 +5,8 @@ GUI는 정책 이름, 관절 변환값(순서·부호·영점)과 옵션을 보�
 
 정책 (radxa/policies/<이름>/, GUI가 연결할 때 Radxa에 복사): 탭의 드롭다운으로 고른다.
   real_clamp12 / real_clamp9 / real_clamp6 (2026-11-25, Radxa 목표 자르기를 넣고 학습, 한계 = policy.yaml torque_clamp_nm)
+  real_clamp12_viblift (2026-12-07, RL b5bf303: real_clamp12에 자이로 진동 5–10 Hz·발 높이 5 cm 보상을 더해 이어 학습,
+                        걷기·서기만 검증. 관측·관절·서기 자세·자르기 12 N·m는 real_clamp12와 같음)
   real_walk (2026-11-24 시험한 정책, 드라이버 6 N·m로 학습, 참고용)
 RL 절차서의 권장 순서: real_clamp12부터. 버스 전압이 21.5 V 아래로 떨어지거나 SMPS가 흔들리면 9 → 6으로 내림.
 
@@ -78,6 +80,13 @@ STATE_KO = {"idle": "꺼짐", "starting": "시작 중", "ramp": "서기 자세�
 ACTIVE_STATES = ("starting", "ramp", "hold", "walk", "stand")
 # 드롭다운 설명 (RL 레포 docs/results/real_walk/DEPLOY.md 14절, MuJoCo 결과). 순서 = 목록 순서
 POLICY_INFO = {
+    "real_clamp12_viblift": ("12-07 · 토크 12 N·m · 진동 내성·발 높이 (다음 시험)",
+                             "RL DEPLOY.md 16절. real_clamp12에서 이어 학습: 자이로에 5–10 Hz 진동 0–80 °/s, 발 높이 5 cm 보상.\n"
+                             "MuJoCo: 진동 80 °/s에서 넘어짐 0/5 (real_clamp12는 5/5), 발목 높이 3.1 / 3.9 / 4.6 cm\n"
+                             "(0.2 / 0.3 / 0.4 m/s, real_clamp12는 1.7 / 2.4 / 3.2), 실물 기록 재생에서 고관절 자르기 17 % (지난 실물 32 %).\n"
+                             "대가: 걸을 때 앞 숙임 약 +2° 더 (시뮬 +1.8°), 진동이 없으면 자르기가 늘고 옆걸음 추종이 약함.\n"
+                             "정책을 켜면 고관절 약 5°, 무릎 2–5° 펴짐. 걷기·서기만 검증 (회전 전환과 같이 쓰지 않음).\n"
+                             "시험 순서: 서기 10초 → 0.2 m/s 6초 → 정지 6초 → 0.3 m/s 6초 → 정지 6초, 같은 날 real_clamp12도 같은 순서로."),
     "real_clamp12": ("11-25 · 토크 12 N·m · 권장 첫 시험",
                      "MuJoCo: 추종 넘어짐 0/24, 실물 비슷한 조건 20° 넘음 0/50, 걷는 중 앞 숙임 −0.4~+4.7°,\n"
                      "정책 켤 때 첫 움직임 7°, 평균 토크 1.2 / 2.4 N·m (vx 0.1 / 0.2). 셋 중 가장 강하고 첫 움직임이 가장 작음."),
@@ -599,7 +608,11 @@ class PolicyWalk:
                                 "vbus_v": VBUS_STOP_V, "lean_ok_deg": LEAN_OK_DEG},
                 "drive_current_lim_A": 18.0, "joints": joints, "standing_pose_rad": self.standing,
                 "radxa": link.radxa.info, "imu_axes": cfg.imu_axes, "imu_bus": cfg.imu_i2c_bus,
-                "run_kind": kind}
+                "run_kind": kind,
+                "zero_source": cfg.zero_source, "zero_source_label": app.zero_source_label(),
+                "team_zero": ({k: (cfg.team_zero or {}).get(k) for k in ("source", "path", "file_commit", "file_date",
+                                                                         "imported_at")}
+                              if cfg.zero_source == "team" else None)}
         if self.turn_name:
             tonnx = POLICIES_DIR / self.turn_name / "policy.onnx"
             meta.update({"turn_policy_name": self.turn_name,
@@ -629,6 +642,7 @@ class PolicyWalk:
         self._start_frames()
         self._event((f"시작 요청 (서기·회전: {name} 서기·보행 + {self.turn_name} 회전, 정책을 켜면 서기, "
                      if self.turn_name else f"시작 요청 (정책 {name}, 앞으로 {self.command[0]:.2f} m/s, ")
+                    + f"영점 {app.zero_source_label()}, "
                     + (f"토크 한계 {lim:g} N·m 켬 (Radxa 목표 자르기"
                        + (", 정책 학습 값)" if self.trained_clamp else ")") if clamp_on else "토크 한계 끔 (드라이버 18 A)")
                     + f", 정지: 기울기 {TILT_LIMIT_DEG:g}°·추종 오차 {TRACK_LIMIT_DEG:g}° {TRACK_TIME_S:g} s·"

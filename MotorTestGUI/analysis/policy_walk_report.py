@@ -404,7 +404,9 @@ class Analysis:
             keep = ~np.asarray(io["pre_loop"], bool) if "pre_loop" in io else np.ones(len(ts), bool)
             for i in range(min(3, len(t_read))):
                 off = t_read[i] - self.t[0]
-                j = np.clip(np.searchsorted(t_read, self.t + off), 0, len(t_read) - 1)
+                # 가장 가까운 읽기로 짝지음 (읽기는 주기 시작 바로 뒤라, '이후 첫 읽기'로 찾으면 시각 흔들림 0.1 ms에도
+                # 다음 주기 읽기가 잡힘: 2026-12-08 기록)
+                j = np.clip(np.searchsorted(t_read, self.t + off - 0.5 * self.dt), 0, len(t_read) - 1)
                 if np.median(np.abs(t_read[j] - (self.t + off))) > 0.002:
                     continue
                 starts = self.t + off
@@ -418,22 +420,29 @@ class Analysis:
                     return sent, np.where(ok[:, None], cl[rows], False), \
                         f"보낸 목표를 t_send·t_read 시각으로 맞춤 ({int(ok.sum())}/{self.N}주기)"
         best = None
-        for o in range(0, min(3, len(ts) - self.N) + 1):
-            a, c = ts[o:o + self.N], cl[o:o + self.N]
+        for o in range(0, 4):
+            # 보낸 목표가 주기보다 몇 줄 적을 수도 있음 (마지막 주기에 보내기 전에 멈춤): 겹치는 줄로 비교
+            n = min(self.N, len(ts) - o)
+            if n < self.N - 3:
+                continue
+            a, c = ts[o:o + n], cl[o:o + n]
             # 목표가 매 주기 바뀌는 정책 구간의 자르지 않은 관절만 비교 (유지 구간은 목표가 일정해 어긋나도 같아 보임)
-            free = ~c & self.pol[:, None]
+            free = ~c & self.pol[:n, None]
             if free.sum() < 20:
                 free = ~c
             if free.sum() < 5:
                 continue
-            d = float(np.mean(np.abs(a - self.target)[free]))
+            d = float(np.mean(np.abs(a - self.target[:n])[free]))
             if best is None or d < best[0]:
-                best = (d, o)
+                best = (d, o, n)
         if best is None or best[0] > 1e-4:
             return None, None, (f"real_walk_io.npz({len(ts)}행)를 npz({self.N}주기)에 맞추지 못함 → 정책 목표로 계산"
                                 + (f" (최소 차이 {best[0]:.1e} rad)" if best else ""))
-        o = best[1]
-        return ts[o:o + self.N], cl[o:o + self.N], f"보낸 목표 {len(ts)}행 중 {o}번째부터 npz {self.N}주기와 맞춤"
+        _, o, n = best
+        sent, clp = self.target.copy(), np.zeros(self.target.shape, bool)     # 모자란 끝 주기는 정책 목표
+        sent[:n], clp[:n] = ts[o:o + n], cl[o:o + n]
+        return sent, clp, (f"보낸 목표 {len(ts)}행 중 {o}번째부터 npz {self.N}주기와 맞춤"
+                           + (f" (끝 {self.N - n}주기는 보낸 기록 없음)" if n < self.N else ""))
 
     def phase_mask(self, p):
         return self.ph == p

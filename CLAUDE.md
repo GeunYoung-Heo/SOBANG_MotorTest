@@ -111,3 +111,7 @@ scp radxa:/etc/os-release .
   - GUI에 **서기·회전** 탭을 만들었다: 보행(W)·서기(S)·왼쪽 회전(A)·오른쪽 회전(D) 버튼. 사용법은 `MotorTestGUI/README.md` 13절.
   - `radxa/real_walk.py`는 487d7f7 그대로다. `real_walk_loop.py`는 487d7f7에 우리 것 두 가지(`stand_requested`, `policy_created`)를 더했다.
   - PC 시험 29/29 (11-25 시험 32/32, 12/12도 다시 통과). Radxa에 새 파일을 복사하고 `python3 walk_policy.py`로 점검했다: 다섯 정책 OK, `switch rule: OK`. 실물로는 아직 돌리지 않았다.
+- 2026-12-08: RL 세션이 `real_clamp12_viblift`를 올렸다 (RL 레포 b5bf303, DEPLOY.md 16절: 자이로 진동 내성 + 발 높이, 걷기·서기만 검증). '정책 보행' 탭 드롭다운 맨 위에 넣었다 (기본 선택은 그대로 `real_clamp12`). 노트북 점검 차이 4.9e-6, PC 시험 10/10. Radxa 점검은 아직 (Radxa가 연결돼 있지 않았음). 다음 시험 전에 영점(GUI vs 팀 스토퍼, 최대 4.1° 차이)을 하나로 정해야 한다.
+  - 같은 날 Radxa에 새 파일을 복사하고 점검: 여섯 정책 ALL OK (viblift 차이 4.9e-6, 0.74 ms), switch rule OK.
+  - GUI '영점·방향 설정' 탭 맨 위에 **영점 세트**를 넣었다: '이 PC 영점'(robot_config.json) ↔ '가동범위 기반 팀 영점'(팀 레포 legs/calibration.json을 `config/team_zero.json`으로 가져옴, '팀 레포에서 가져오기'). 지금은 '이 PC 영점'을 쓴다. 사용법은 `MotorTestGUI/README.md` 5절.
+  - 같은 날 사용자가 계산 방식을 바꾼 팀 calibration.json을 줘서 '가동범위 기반 팀 영점'을 그 값으로 바꿨다 (`config/team_zero.json`, file_date 2026-12-08). 이 PC 영점과 최대 3.75° (왼쪽 hip pitch) 차이. 팀 레포에서 다시 가져오면 12-07 판으로 덮이니 주의.

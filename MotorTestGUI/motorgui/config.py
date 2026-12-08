@@ -34,26 +34,83 @@ CONFIG_PATH = GUI_ROOT / "config" / "robot_config.json"
 TURN_TO_JOINT_DEG = 360.0 / params.GEAR_RATIO          # 모터 1 turn = 관절 24도
 RAD_PER_TURN = 2.0 * math.pi / params.GEAR_RATIO
 
-# 기구 끝(하드 스톱) 관절 각도 [deg], None = 그쪽은 막히는 곳 없음.
-# 2026-11-11 수업 모델 v1 메쉬 충돌 검사(시각용 STL, 다른 관절 0°, 반대쪽 다리 제외):
-#   knee·ankle은 MJCF 범위 끝과 정확히 같고, hip pitch는 MJCF보다 19~24° 바깥(허벅지가 hip yaw 링크·몸통에 닿음),
-#   hip yaw는 한쪽만 몸통 프레임에 닿음, hip roll은 양쪽 다 막히는 곳 없음.
-# 실물에서 다르게 나오면 config/robot_config.json의 stop_lo_deg / stop_hi_deg를 고친다.
+# 기구 끝(하드 스톱) 관절 각도 [deg] (GUI = MJCF 좌표), None = 그쪽은 막히는 곳 없음. 가동범위 기반 영점에 씀.
+# 2026-12-07부터 MJCF 관절 한계와 같다. 팀 레포(promaaa/firefighter-robot) PR #14의 auto_zero 실측(2026-12-04,
+# 양쪽 스토퍼까지 잼)에서 실제 가동 폭이 MJCF 폭보다 0.7~4.8° 넓었고(아래 TEAM_SPAN_DEG), hip pitch도 MJCF(165°)에
+# 가까웠다 (메쉬 충돌 검사로 본 208.6°가 아님). 그 전에는 2026-11-11 메쉬 충돌 검사 값을 썼다 (OLD_MECH_STOPS_SRC):
+# hip pitch는 MJCF보다 19~24° 바깥, hip yaw는 한쪽만, hip roll은 없음 → 실측과 맞지 않아 바꿈.
+# 실물에서 다르게 나오면 config/robot_config.json의 stop_lo_deg / stop_hi_deg를 고친다 (stop_src도 바꿔 둘 것).
 MECH_STOPS_DEG = {
-    "leg_left_hip_roll_joint": (None, None),
-    "leg_left_hip_yaw_joint": (None, 53.38),
-    "leg_left_hip_pitch_joint": (-75.55, 133.09),
+    "leg_left_hip_roll_joint": (-10.0, 90.0),
+    "leg_left_hip_yaw_joint": (-33.75, 56.25),
+    "leg_left_hip_pitch_joint": (-56.25, 108.75),
     "leg_left_knee_pitch_joint": (-140.0, 0.0),
     "leg_left_ankle_pitch_joint": (-60.0, 30.0),
     "leg_left_ankle_roll_joint": (-15.0, 15.0),
-    "leg_right_hip_roll_joint": (None, None),
-    "leg_right_hip_yaw_joint": (-54.85, None),
-    "leg_right_hip_pitch_joint": (-133.11, 75.55),
+    "leg_right_hip_roll_joint": (-90.0, 10.0),
+    "leg_right_hip_yaw_joint": (-56.25, 33.75),
+    "leg_right_hip_pitch_joint": (-108.75, 56.25),
     "leg_right_knee_pitch_joint": (0.0, 140.0),
     "leg_right_ankle_pitch_joint": (-30.0, 60.0),
     "leg_right_ankle_roll_joint": (-15.0, 15.0),
 }
-MECH_STOPS_SRC = "수업 모델 v1 메쉬 충돌 검사 (2026-11-11)"
+MECH_STOPS_SRC = "MJCF 한계 (팀 auto_zero 실측 2026-12-04로 확인, 2026-12-07)"
+OLD_MECH_STOPS_SRC = "수업 모델 v1 메쉬 충돌 검사 (2026-11-11)"   # 설정 파일에 이 값이면 위 기본값으로 바꿔 읽음
+# 팀 auto_zero 실측 가동 폭 [deg] (2026-12-04, 양쪽 스토퍼; hip pitch는 손으로, 나머지는 모터로; 무릎은 폭 안 잼).
+# 화면에 참고로만 보여 준다 (영점 계산에는 MECH_STOPS_DEG를 씀).
+TEAM_SPAN_DEG = {
+    "leg_left_hip_roll_joint": 102.2, "leg_left_hip_yaw_joint": 90.7, "leg_left_hip_pitch_joint": 169.4,
+    "leg_left_ankle_pitch_joint": 93.9, "leg_left_ankle_roll_joint": 33.9,
+    "leg_right_hip_roll_joint": 103.1, "leg_right_hip_yaw_joint": 90.8, "leg_right_hip_pitch_joint": 169.8,
+    "leg_right_ankle_pitch_joint": 92.5, "leg_right_ankle_roll_joint": 34.3,
+}
+
+
+# 영점 세트 (2026-12-08): '이 PC 영점'(robot_config.json의 zero_turn, 이 GUI에서 잡은 것)과
+# '가동범위 기반 팀 영점'(팀 레포 promaaa/firefighter-robot의 legs/calibration.json, auto_zero.py로 기구 끝에서 잰 것)을 골라 쓴다.
+# 팀 파일의 enc_ref = 관절 0° 자세의 엔코더 위치 소수부 [motor turn] (드라이브 좌표 부호와 상관없음, 같은 pos_estimate).
+# GUI는 그 값을 '이 PC 영점'에 가장 가까운 정수 turn에 맞춰 쓴다 (24° 단위 k가 어긋나지 않게, 차이는 ±12° 안).
+TEAM_ZERO_PATH = GUI_ROOT / "config" / "team_zero.json"     # 가져온 팀 영점 사본 (출처 커밋과 함께)
+TEAM_REPO_URL = "https://github.com/promaaa/firefighter-robot.git"
+TEAM_CALIB_PATH = "legs/calibration.json"
+ZERO_SOURCE_KO = {"pc": "이 PC 영점", "team": "가동범위 기반 팀 영점"}
+
+
+def team_key(name):
+    """'leg_left_knee_pitch_joint' -> 팀 파일 이름 'left_knee_pitch'."""
+    return name.removeprefix("leg_").removesuffix("_joint")
+
+
+def wrap_turn(x):
+    return (x + 0.5) % 1.0 - 0.5
+
+
+def parse_team_calibration(data, names):
+    """팀 legs/calibration.json 내용 -> ({관절 이름: enc_ref}, [문제]). ref_pose가 0이 아닌 관절은 뺀다
+    (팀 드라이브 좌표의 부호를 이 GUI가 모르므로)."""
+    joints, probs = {}, []
+    for name in names:
+        v = data.get(team_key(name))
+        if not isinstance(v, dict) or not isinstance(v.get("enc_ref"), (int, float)):
+            probs.append(f"{short_name(name)}: 팀 파일에 없음")
+            continue
+        if abs(float(v.get("ref_pose", 0.0) or 0.0)) > 1e-9:
+            probs.append(f"{short_name(name)}: ref_pose {v.get('ref_pose')} (0이 아니라 뺌)")
+            continue
+        joints[name] = float(v["enc_ref"]) % 1.0
+    return joints, probs
+
+
+def load_team_zero(path=TEAM_ZERO_PATH):
+    """config/team_zero.json (없거나 깨졌으면 None)."""
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("joints"), dict):
+        return None
+    d["joints"] = {k: float(v) for k, v in d["joints"].items() if isinstance(v, (int, float))}
+    return d
 
 
 def short_name(name):
@@ -105,7 +162,8 @@ class JointCfg:
     stop_lo_deg: float | None = None     # 기구 끝 (가동범위 훑기 영점에 씀)
     stop_hi_deg: float | None = None
     stop_src: str = ""
-    dir_checked: str | None = None       # 실물로 방향을 확인한 날짜 (방향을 바꾸면 지워짐). 보행 테스트가 확인함
+    dir_checked: str | None = None       # 실물로 방향을 확인한 날짜 (방향을 바꾸면 지워짐). 정책 보행이 확인함
+    zero_turn_pc: float | None = None    # '이 PC 영점' (파일의 zero_turn). zero_turn은 지금 쓰는 영점 (세트에 따라)
 
     @property
     def short(self):
@@ -138,7 +196,8 @@ class JointCfg:
 
     def to_json(self):
         return {"node": self.node, "motor": self.motor, "direction": self.direction,
-                "zero_turn": self.zero_turn, "boot_ref_deg": self.boot_ref_deg,
+                "zero_turn": self.zero_turn_pc, "boot_ref_deg": self.boot_ref_deg,      # 파일에는 늘 '이 PC 영점'
+
                 "torque_sign": self.torque_sign, "torque_sign_src": self.torque_sign_src,
                 "stop_lo_deg": self.stop_lo_deg, "stop_hi_deg": self.stop_hi_deg, "stop_src": self.stop_src,
                 "dir_checked": self.dir_checked}
@@ -171,6 +230,8 @@ class RobotConfig:
     imu_baud: int = 230400            # (IM10A용, GUI에서는 안 씀)
     imu_axes: list = field(default_factory=lambda: ["+y", "-x", "+z"])   # 몸통 x, y, z 방향의 IMU 축
     imu_out_hz: float = 200.0         # imu_reader.py 출력 빈도 (정책 보행이 씀. 중계가 GUI로는 약 50 Hz로 솎아 보냄)
+    zero_source: str = "pc"           # 지금 쓰는 영점 세트: "pc" (이 PC 영점) / "team" (가동범위 기반 팀 영점)
+    team_zero: dict | None = field(default=None, repr=False)   # config/team_zero.json 내용
     path: Path = field(default=CONFIG_PATH, repr=False)
 
     def imu_opts(self):
@@ -187,6 +248,42 @@ class RobotConfig:
     @property
     def names(self):
         return [j.name for j in self.joints]
+
+    # ---- 영점 세트 ----
+    def team_zero_turn(self, j):
+        """팀 영점을 이 GUI의 zero_turn으로 (이 PC 영점에 가장 가까운 정수 turn에 맞춤). 팀 값이 없으면 None."""
+        tz = (self.team_zero or {}).get("joints", {}).get(j.name)
+        if tz is None:
+            return None
+        base = j.zero_turn_pc if j.zero_turn_pc is not None else tz
+        return base + wrap_turn(tz - base)
+
+    def zero_set_diff_deg(self, j):
+        """같은 자세에서 '팀 영점으로 읽은 각도 − 이 PC 영점으로 읽은 각도' [deg] (둘 중 하나 없으면 None)."""
+        t = self.team_zero_turn(j)
+        if t is None or j.zero_turn_pc is None:
+            return None
+        return j.direction * (j.zero_turn_pc - t) * TURN_TO_JOINT_DEG
+
+    def apply_zero_source(self, src):
+        """zero_turn을 고른 세트로 바꾼다. 팀 값이 없는 관절은 이 PC 영점 그대로. 돌려줌: 팀 값이 없던 관절 이름."""
+        missing = []
+        for j in self.joints:
+            if src == "team":
+                t = self.team_zero_turn(j)
+                if t is None:
+                    missing.append(j.short)
+                j.zero_turn = t if t is not None else j.zero_turn_pc
+            else:
+                j.zero_turn = j.zero_turn_pc
+        self.zero_source = src
+        return missing
+
+    def team_zero_label(self):
+        """'가동범위 기반 팀 영점 (12-07 1376942)' 같은 짧은 이름."""
+        tz = self.team_zero or {}
+        tag = " ".join(x for x in (str(tz.get("file_date") or "")[5:10], str(tz.get("file_commit") or "")) if x)
+        return ZERO_SOURCE_KO["team"] + (f" ({tag})" if tag else "")
 
     def mjcf_path(self):
         if not self.mjcf:
@@ -251,18 +348,21 @@ class RobotConfig:
             j.motor = str(jd.get("motor", j.motor))
             j.direction = -1 if int(jd.get("direction", j.direction)) < 0 else 1
             z = jd.get("zero_turn", None)
-            j.zero_turn = None if z is None else float(z)
+            j.zero_turn = j.zero_turn_pc = None if z is None else float(z)
             j.boot_ref_deg = float(jd.get("boot_ref_deg", j.boot_ref_deg))
             if "torque_sign" in jd:
                 j.torque_sign = -1 if int(jd["torque_sign"]) < 0 else 1
                 j.torque_sign_src = jd.get("torque_sign_src", "설정 파일")
-            if "stop_lo_deg" in jd or "stop_hi_deg" in jd:
+            if ("stop_lo_deg" in jd or "stop_hi_deg" in jd) and jd.get("stop_src") != OLD_MECH_STOPS_SRC:
                 lo, hi = jd.get("stop_lo_deg"), jd.get("stop_hi_deg")
                 j.stop_lo_deg = None if lo is None else float(lo)
                 j.stop_hi_deg = None if hi is None else float(hi)
                 j.stop_src = jd.get("stop_src", "설정 파일")
             dc = jd.get("dir_checked")
             j.dir_checked = None if not dc else str(dc)
+        cfg.team_zero = load_team_zero(cfg.path.parent / TEAM_ZERO_PATH.name)
+        if d.get("zero_source") == "team" and cfg.team_zero:
+            cfg.apply_zero_source("team")
         return cfg
 
     def save(self, path=None):
@@ -281,6 +381,7 @@ class RobotConfig:
                       "current_a": self.guard_current_a, "current_s": self.guard_current_s},
             "imu": {"sensor": self.imu_sensor, "i2c_bus": self.imu_i2c_bus, "port": self.imu_port,
                     "baud": self.imu_baud, "axes": list(self.imu_axes), "out_hz": self.imu_out_hz},
+            "zero_source": self.zero_source,      # 지금 쓰는 영점 세트 (joints의 zero_turn은 늘 '이 PC 영점')
             "joints": {j.name: j.to_json() for j in self.joints},
         }
         path.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")

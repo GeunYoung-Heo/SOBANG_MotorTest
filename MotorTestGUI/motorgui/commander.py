@@ -68,6 +68,12 @@ class Commander:
         self._t[name] = Target(q_from, q_to, t, T, cur.real, cur.t_created)
         return self._t[name]
 
+    def move_timed(self, name, q_to, t, T):
+        """정한 시간 T [s]에 도착하는 최소 저크 이동 (여러 관절을 같이 출발·도착시킬 때). T는 최소 0.25 s."""
+        cur = self._t[name]
+        self._t[name] = Target(cur.eval(t), q_to, t, max(0.25, float(T)), cur.real, cur.t_created)
+        return self._t[name]
+
     def target_q(self, name, t):
         tg = self._t.get(name)
         return None if tg is None else tg.eval(t)
