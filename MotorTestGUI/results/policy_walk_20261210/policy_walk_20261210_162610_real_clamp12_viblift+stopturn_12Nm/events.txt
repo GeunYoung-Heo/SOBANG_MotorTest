@@ -1,0 +1,10 @@
+[16:26:10.799] (t_gui 48.736) 시작 요청 (수동조작: real_clamp12_viblift 걷기 + real_clamp12_stopturn 멈춤·서기·회전, 정책을 켜면 서기, 영점 가동범위 기반 팀 영점 (12-08), 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.6265, L hip yaw 부호 -1 영점 1.3061, L hip pitch 부호 -1 영점 -0.3207, L knee pitch 부호 -1 영점 0.4682, L ankle pitch 부호 -1 영점 1.1250, L ankle roll 부호 -1 영점 0.2123, R hip roll 부호 -1 영점 0.0897, R hip yaw 부호 -1 영점 0.2882, R hip pitch 부호 -1 영점 0.7818, R knee pitch 부호 -1 영점 1.0847, R ankle pitch 부호 -1 영점 -0.1490, R ankle roll 부호 -1 영점 1.0152
+[16:26:11.543] (t_gui 49.480) Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12_viblift, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+[16:26:16.063] (t_gui 53.992) 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+[16:26:49.864] (t_gui 87.801) 정책 켜기 (발이 바닥에 닿음, IMU 앞 숙임 +1.2° 오른쪽 +0.7°, 명령 서기 0)
+[16:26:49.986] (t_gui 87.923) 정책 보행 시작
+[16:27:00.047] (t_gui 97.984) 명령: 전진 0.30 m/s (vx 0.30 m/s, wz +0.00 rad/s)
+[16:27:00.088] (t_gui 98.027) Radxa 정책 전환 → real_clamp12_viblift (걷기)
+[16:27:01.181] (t_gui 99.115) 목표를 자른 주기 19 / 2451, 추종 오차 최대 29.2°, 버스 전압 최저 22.17 V (node 6)
+[16:27:01.184] (t_gui 99.121) 멈춤: driver errors ['leg_left_hip_pitch_joint (node 5) axis_error 0x2']
+[16:27:02.974] (t_gui 100.912) Radxa 기록 → logs/policy_walk_20261210_162610_real_clamp12_viblift+stopturn_12Nm/real_walk.npz (1880 KB) + real_walk_io.npz

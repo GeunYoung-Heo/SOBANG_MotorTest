@@ -1,0 +1,47 @@
+[
+ {
+  "label": "왼쪽 회전 0.6 rad/s",
+  "sign": 1,
+  "rate_cmd": 0.6,
+  "t0": 962.95,
+  "dur": 5.48,
+  "yaw_total_deg": 162.2,
+  "rate_meas": 0.528,
+  "next": "서기",
+  "t": 968.43,
+  "yaw": 37.7229439909442,
+  "back1": 9.2,
+  "back6": null,
+  "cut": 4.44
+ },
+ {
+  "label": "왼쪽 회전 0.6 rad/s",
+  "sign": 1,
+  "rate_cmd": 0.6,
+  "t0": 972.874,
+  "dur": 1.41,
+  "yaw_total_deg": 43.5,
+  "rate_meas": 0.444,
+  "next": "서기",
+  "t": 974.28,
+  "yaw": 90.28442265401259,
+  "back1": 18.4,
+  "back6": null,
+  "cut": 5.64
+ },
+ {
+  "label": "오른쪽 회전 0.6 rad/s",
+  "sign": -1,
+  "rate_cmd": 0.6,
+  "t0": 997.205,
+  "dur": 4.85,
+  "yaw_total_deg": 161.8,
+  "rate_meas": 0.604,
+  "next": "서기",
+  "t": 1002.057,
+  "yaw": -37.88296139426225,
+  "back1": 28.4,
+  "back6": null,
+  "cut": 3.33
+ }
+]

@@ -1,0 +1,68 @@
+   758.397 [GUI] 정책 보행: 시작 요청 (수동조작: real_clamp12_viblift 걷기 + real_clamp12_stopturn 멈춤·서기·회전, 정책을 켜면 서기, 영점 가동범위 기반 팀 영점 (12-08), 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.6265, L hip yaw 부호 -1 영점 0.3061, L hip pitch 부호 -1 영점 3.6793, L knee pitch 부호 -1 영점 0.4682, L ankle pitch 부호 -1 영점 2.1250, L ankle roll 부호 -1 영점 0.2123, R hip roll 부호 -1 영점 0.0897, R hip yaw 부호 -1 영점 0.2882, R hip pitch 부호 -1 영점 -2.2182, R knee pitch 부호 -1 영점 0.0847, R ankle pitch 부호 -1 영점 -1.1490, R ankle roll 부호 -1 영점 1.0152
+   758.553 [GUI] 정책 보행: Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12_viblift, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+   758.554 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'started', 'log': '/home/radxa/motor_bridge/logs/real_walk_20261210_161325_real_clamp12_viblift-stopturn_12Nm.npz', 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn', 'stand_policy': 'turn', 'torque_clamp': True, 'limit_nm': 12.0, 'trained_clamp': True, 'tilt_limit_deg': 30.0, 'track_limit_deg': 30.0, 'track_time_s': 0.5}
+   763.043 [GUI] 정책 보행: 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+   960.341 [GUI] 정책 보행: 정책 켜기 (발이 바닥에 닿음, IMU 앞 숙임 -1.7° 오른쪽 +0.3°, 명령 서기 0)
+   960.457 [GUI] 정책 보행: 정책 보행 시작
+   962.950 [GUI] 정책 보행: 명령: 왼쪽 회전 0.6 rad/s (vx 0.00 m/s, wz +0.60 rad/s)
+   968.430 [GUI] 정책 보행: 왼쪽 회전 0.6 rad/s 끝: 5.5 s, yaw +162°, 실측 0.53 rad/s (명령 0.60) → 서기
+   968.431 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   972.874 [GUI] 정책 보행: 되돌아감 재기 중단 (왼쪽 회전 0.6 rad/s, 멈춘 뒤 4.4 s): 그동안 +9.1°
+   972.875 [GUI] 정책 보행: 명령: 왼쪽 회전 0.6 rad/s (vx 0.00 m/s, wz +0.60 rad/s)
+   974.280 [GUI] 정책 보행: 왼쪽 회전 0.6 rad/s 끝: 1.4 s, yaw +44°, 실측 0.44 rad/s (명령 0.60) → 서기
+   974.281 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   979.925 [GUI] 정책 보행: 되돌아감 재기 중단 (전진 0.30 m/s, 멈춘 뒤 5.6 s): 그동안 +19.4°
+   979.926 [GUI] 정책 보행: 명령: 전진 0.30 m/s (vx 0.30 m/s, wz +0.00 rad/s)
+   980.042 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   986.418 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   986.465 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+   988.960 [GUI] 정책 보행: 명령: 전진 0.30 m/s (vx 0.30 m/s, wz +0.00 rad/s)
+   989.022 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   993.294 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   993.409 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+   997.205 [GUI] 정책 보행: 명령: 오른쪽 회전 0.6 rad/s (vx 0.00 m/s, wz -0.60 rad/s)
+  1002.057 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 끝: 4.9 s, yaw +162°, 실측 0.60 rad/s (명령 0.60) → 서기
+  1002.058 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+  1005.386 [GUI] 정책 보행: 되돌아감 재기 중단 (전진 0.30 m/s, 멈춘 뒤 3.3 s): 그동안 +27.6°
+  1005.387 [GUI] 정책 보행: 명령: 전진 0.30 m/s (vx 0.30 m/s, wz +0.00 rad/s)
+  1005.463 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+  1013.347 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+  1013.427 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+  1020.700 [GUI] 정책 보행: 멈춤 요청: 수동조작 '멈춤' 버튼
+  1020.701 [GUI] 모두 힘 풀기 (수동조작 '멈춤' 버튼)
+  1020.705 [CAN] 모든 노드 IDLE 명령 (12개, 버스 2개)
+  1020.731 [CAN] [Radxa] [bridge] 모두 힘 풀기 (정책 멈춤: 수동조작 '멈춤' 버튼): IDLE 프레임 48개
+  1021.255 [CAN] [Radxa] stopped: stop requested; log -> /home/radxa/motor_bridge/logs/real_walk_20261210_161325_real_clamp12_viblift-stopturn_12Nm.npz
+  1021.718 [GUI] 정책 보행: 목표를 자른 주기 1353 / 13089, 추종 오차 최대 35.5°, 버스 전압 최저 22.03 V (node 6)
+  1021.719 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'stopped', 'reason': "수동조작 '멈춤' 버튼", 'log': '/home/radxa/motor_bridge/logs/real_walk_20261210_161325_real_clamp12_viblift-stopturn_12Nm.npz', 'log_size': 10267566, 'io_log': '/home/radxa/motor_bridge/logs/real_walk_20261210_161325_real_clamp12_viblift-stopturn_12Nm_io.npz', 'clamp_cycles': 1353, 'sent': 13089, 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn', 'track_err_max_deg': 35.5}
+  1021.720 [GUI] 정책 보행: 회전 3번 (되돌아감 6 s까지 잰 것 0번): 왼쪽 회전 0.6 rad/s 5.5 s 실측 0.53 rad/s; 왼쪽 회전 0.6 rad/s 1.4 s 실측 0.44 rad/s; 오른쪽 회전 0.6 rad/s 4.8 s 실측 0.60 rad/s
+  1021.722 [GUI] 정책 보행: 멈춤: 수동조작 '멈춤' 버튼
+  1028.709 [CAN] L hip roll (node 1) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.709 [CAN] L hip yaw (node 3) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] L hip pitch (node 5) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] L knee pitch (node 7) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] L ankle pitch (node 11) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] L ankle roll (node 13) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] R hip roll (node 2) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] R hip yaw (node 4) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] R hip pitch (node 6) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] R knee pitch (node 8) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] R ankle pitch (node 12) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1028.716 [CAN] R ankle roll (node 14) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.443 [CAN] [Radxa] [bridge] 모두 힘 풀기 (GUI에서 0.5 s 동안 아무것도 안 옴): IDLE 프레임 48개
+  1031.446 [CAN] ⚠ Radxa 감시: GUI 응답이 0.5 s 끊겨 모두 힘 풀기 (IDLE 48개)
+  1031.446 [CAN] L ankle roll (node 13) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.446 [CAN] L knee pitch (node 7) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.446 [CAN] L hip pitch (node 5) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.446 [CAN] L hip yaw (node 3) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.446 [CAN] L ankle pitch (node 11) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.446 [CAN] L hip roll (node 1) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.447 [CAN] R hip yaw (node 4) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.447 [CAN] R ankle pitch (node 12) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.447 [CAN] R knee pitch (node 8) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.447 [CAN] R hip pitch (node 6) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.447 [CAN] R ankle roll (node 14) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.447 [CAN] R hip roll (node 2) 다시 연결됨: 재부팅이면 지금 자세로 각도를 다시 맞춤
+  1031.509 [CAN] [Radxa] [bridge] 모두 힘 풀기 (GUI에서 0.5 s 동안 아무것도 안 옴): IDLE 프레임 48개
+  1031.510 [CAN] ⚠ Radxa 감시: GUI 응답이 0.5 s 끊겨 모두 힘 풀기 (IDLE 48개)
+  1031.884 [GUI] 정책 보행: Radxa 기록 → logs/policy_walk_20261210_161325_real_clamp12_viblift+stopturn_12Nm/real_walk.npz (10026 KB) + real_walk_io.npz

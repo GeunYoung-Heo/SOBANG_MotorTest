@@ -1,0 +1,17 @@
+[
+ {
+  "label": "오른쪽 회전 0.6 rad/s",
+  "sign": -1,
+  "rate_cmd": 0.6,
+  "t0": 1366.068,
+  "dur": 2.86,
+  "yaw_total_deg": 81.2,
+  "rate_meas": 0.507,
+  "next": "멈춤",
+  "t": 1368.932,
+  "yaw": -139.74146028400972,
+  "back1": null,
+  "back6": null,
+  "cut": null
+ }
+]

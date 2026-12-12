@@ -1,0 +1,82 @@
+    53.912 [GUI] 정책 보행: 시작 요청 (수동조작: real_clamp12_viblift 걷기 + real_clamp12_stopturn 멈춤·서기·회전, 정책을 켜면 서기, 영점 가동범위 기반 팀 영점 (12-08), 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.6265, L hip yaw 부호 -1 영점 0.3061, L hip pitch 부호 -1 영점 3.6793, L knee pitch 부호 -1 영점 0.4682, L ankle pitch 부호 -1 영점 2.1250, L ankle roll 부호 -1 영점 0.2123, R hip roll 부호 -1 영점 0.0897, R hip yaw 부호 -1 영점 0.2882, R hip pitch 부호 -1 영점 -2.2182, R knee pitch 부호 -1 영점 0.0847, R ankle pitch 부호 -1 영점 -1.1490, R ankle roll 부호 -1 영점 1.0152
+    54.630 [GUI] 정책 보행: Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12_viblift, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+    54.631 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'started', 'log': '/home/radxa/motor_bridge/logs/real_walk_20261210_160141_real_clamp12_viblift-stopturn_12Nm.npz', 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn', 'stand_policy': 'turn', 'torque_clamp': True, 'limit_nm': 12.0, 'trained_clamp': True, 'tilt_limit_deg': 30.0, 'track_limit_deg': 30.0, 'track_time_s': 0.5}
+    59.112 [GUI] 정책 보행: 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+   110.329 [GUI] 정책 보행: 정책 켜기 (발이 바닥에 닿음, IMU 앞 숙임 +2.2° 오른쪽 +0.0°, 명령 서기 0)
+   110.363 [GUI] 정책 보행: 정책 보행 시작
+   120.655 [GUI] 정책 보행: 명령: 전진 0.10 m/s (vx 0.10 m/s, wz +0.00 rad/s)
+   120.706 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   126.704 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   126.795 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+   134.304 [GUI] 정책 보행: 명령: 전진 0.20 m/s (vx 0.20 m/s, wz +0.00 rad/s)
+   134.354 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   137.283 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   137.314 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+   151.859 [GUI] 정책 보행: 명령: 전진 0.30 m/s (vx 0.30 m/s, wz +0.00 rad/s)
+   151.919 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   156.164 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   156.189 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+   200.586 [GUI] 정책 보행: 명령: 전진 0.30 m/s (vx 0.30 m/s, wz +0.00 rad/s)
+   200.676 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   205.346 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   205.471 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+   215.971 [GUI] 정책 보행: 명령: 오른쪽 회전 0.6 rad/s (vx 0.00 m/s, wz -0.60 rad/s)
+   217.585 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 끝: 1.6 s, yaw +59°, 실측 0.70 rad/s (명령 0.60) → 서기
+   217.586 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   222.297 [GUI] 정책 보행: 되돌아감 재기 중단 (오른쪽 회전 0.6 rad/s, 멈춘 뒤 4.7 s): 그동안 -0.4°
+   222.298 [GUI] 정책 보행: 명령: 오른쪽 회전 0.6 rad/s (vx 0.00 m/s, wz -0.60 rad/s)
+   223.522 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 끝: 1.2 s, yaw +30°, 실측 0.39 rad/s (명령 0.60) → 서기
+   223.523 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   224.473 [GUI] 정책 보행: 되돌아감 재기 중단 (오른쪽 회전 0.6 rad/s, 멈춘 뒤 1.0 s): 그동안 +11.1°
+   224.473 [GUI] 정책 보행: 명령: 오른쪽 회전 0.6 rad/s (vx 0.00 m/s, wz -0.60 rad/s)
+   225.434 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 끝: 1.0 s, yaw +39°, 실측 0.94 rad/s (명령 0.60) → 서기
+   225.435 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   231.440 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 멈춘 뒤 yaw 변화 (회전 방향 기준, − = 되돌아감): 1 s +13.8°, 6 s +65.7°
+   242.149 [GUI] 정책 보행: 명령: 왼쪽 회전 0.3 rad/s (vx 0.00 m/s, wz +0.30 rad/s)
+   244.633 [GUI] 정책 보행: 왼쪽 회전 0.3 rad/s 끝: 2.5 s, yaw +21°, 실측 0.25 rad/s (명령 0.30) → 서기
+   244.634 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   245.088 [GUI] 정책 보행: 되돌아감 재기 중단 (왼쪽 회전 0.3 rad/s, 멈춘 뒤 0.5 s): 그동안 +0.7°
+   245.089 [GUI] 정책 보행: 명령: 왼쪽 회전 0.3 rad/s (vx 0.00 m/s, wz +0.30 rad/s)
+   251.778 [GUI] 정책 보행: 왼쪽 회전 0.3 rad/s 끝: 6.7 s, yaw +43°, 실측 0.08 rad/s (명령 0.30) → 서기
+   251.779 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   257.786 [GUI] 정책 보행: 왼쪽 회전 0.3 rad/s 멈춘 뒤 yaw 변화 (회전 방향 기준, − = 되돌아감): 1 s -2.9°, 6 s -2.1°
+   261.392 [GUI] 정책 보행: 명령: 왼쪽 회전 0.2 rad/s (vx 0.00 m/s, wz +0.20 rad/s)
+   270.041 [GUI] 정책 보행: 왼쪽 회전 0.2 rad/s 끝: 8.6 s, yaw +37°, 실측 0.07 rad/s (명령 0.20) → 서기
+   270.042 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   275.399 [GUI] 정책 보행: 되돌아감 재기 중단 (왼쪽 회전 0.6 rad/s, 멈춘 뒤 5.4 s): 그동안 +1.8°
+   275.400 [GUI] 정책 보행: 명령: 왼쪽 회전 0.6 rad/s (vx 0.00 m/s, wz +0.60 rad/s)
+   279.954 [GUI] 정책 보행: 왼쪽 회전 0.6 rad/s 끝: 4.6 s, yaw +131°, 실측 0.49 rad/s (명령 0.60) → 서기
+   279.955 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   284.121 [GUI] 정책 보행: 되돌아감 재기 중단 (오른쪽 회전 0.6 rad/s, 멈춘 뒤 4.2 s): 그동안 +13.2°
+   284.121 [GUI] 정책 보행: 명령: 오른쪽 회전 0.6 rad/s (vx 0.00 m/s, wz -0.60 rad/s)
+   285.967 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 끝: 1.8 s, yaw +98°, 실측 1.07 rad/s (명령 0.60) → 서기
+   285.968 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   287.607 [GUI] 정책 보행: 되돌아감 재기 중단 (오른쪽 회전 0.6 rad/s, 멈춘 뒤 1.6 s): 그동안 +14.8°
+   287.608 [GUI] 정책 보행: 명령: 오른쪽 회전 0.6 rad/s (vx 0.00 m/s, wz -0.60 rad/s)
+   291.576 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 끝: 4.0 s, yaw +134°, 실측 0.60 rad/s (명령 0.60) → 서기
+   291.577 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   297.602 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 멈춘 뒤 yaw 변화 (회전 방향 기준, − = 되돌아감): 1 s -3.1°, 6 s -2.4°
+   333.335 [GUI] 정책 보행: 명령: 왼쪽 회전 0.6 rad/s (vx 0.00 m/s, wz +0.60 rad/s)
+   339.373 [GUI] 정책 보행: 왼쪽 회전 0.6 rad/s 끝: 6.0 s, yaw +127°, 실측 0.41 rad/s (명령 0.60) → 서기
+   339.374 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   345.400 [GUI] 정책 보행: 왼쪽 회전 0.6 rad/s 멈춘 뒤 yaw 변화 (회전 방향 기준, − = 되돌아감): 1 s -57.1°, 6 s -48.4°
+   348.295 [GUI] 정책 보행: 명령: 오른쪽 회전 0.6 rad/s (vx 0.00 m/s, wz -0.60 rad/s)
+   357.858 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 끝: 9.6 s, yaw +327°, 실측 0.60 rad/s (명령 0.60) → 서기
+   357.858 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   363.907 [GUI] 정책 보행: 오른쪽 회전 0.6 rad/s 멈춘 뒤 yaw 변화 (회전 방향 기준, − = 되돌아감): 1 s +2.2°, 6 s +2.1°
+   368.649 [GUI] 정책 보행: 명령: 전진 0.30 m/s (vx 0.30 m/s, wz +0.00 rad/s)
+   368.721 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   373.854 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   373.924 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn (멈춤·서기·회전)
+   379.148 [GUI] 정책 보행: 멈춤 요청: 수동조작 '멈춤' 버튼
+   379.149 [GUI] 모두 힘 풀기 (수동조작 '멈춤' 버튼)
+   379.154 [CAN] 모든 노드 IDLE 명령 (12개, 버스 2개)
+   379.168 [CAN] [Radxa] [bridge] 모두 힘 풀기 (정책 멈춤: 수동조작 '멈춤' 버튼): IDLE 프레임 30개
+   379.864 [CAN] [Radxa] stopped: stop requested; log -> /home/radxa/motor_bridge/logs/real_walk_20261210_160141_real_clamp12_viblift-stopturn_12Nm.npz
+   380.465 [GUI] 정책 보행: 목표를 자른 주기 2688 / 16197, 추종 오차 최대 34.2°, 버스 전압 최저 21.86 V (node 14)
+   380.465 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'stopped', 'reason': "수동조작 '멈춤' 버튼", 'log': '/home/radxa/motor_bridge/logs/real_walk_20261210_160141_real_clamp12_viblift-stopturn_12Nm.npz', 'log_size': 12703454, 'io_log': '/home/radxa/motor_bridge/logs/real_walk_20261210_160141_real_clamp12_viblift-stopturn_12Nm_io.npz', 'clamp_cycles': 2688, 'sent': 16197, 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn', 'track_err_max_deg': 34.2}
+   380.466 [GUI] 정책 보행: 회전 11번 (되돌아감 6 s까지 잰 것 5번): 오른쪽 회전 0.6 rad/s 1.6 s 실측 0.70 rad/s; 오른쪽 회전 0.6 rad/s 1.2 s 실측 0.39 rad/s; 오른쪽 회전 0.6 rad/s 1.0 s 실측 0.94 rad/s, 6 s +65.7°; 왼쪽 회전 0.3 rad/s 2.5 s 실측 0.25 rad/s; 왼쪽 회전 0.3 rad/s 6.7 s 실측 0.08 rad/s, 6 s -2.1°; 왼쪽 회전 0.2 rad/s 8.7 s 실측 0.07 rad/s; 왼쪽 회전 0.6 rad/s 4.6 s 실측 0.49 rad/s; 오른쪽 회전 0.6 rad/s 1.9 s 실측 1.07 rad/s; 오른쪽 회전 0.6 rad/s 4.0 s 실측 0.60 rad/s, 6 s -2.4°; 왼쪽 회전 0.6 rad/s 6.0 s 실측 0.41 rad/s, 6 s -48.4°; 오른쪽 회전 0.6 rad/s 9.6 s 실측 0.60 rad/s, 6 s +2.1°
+   380.468 [GUI] 정책 보행: 멈춤: 수동조작 '멈춤' 버튼
+   382.019 [CAN] ⚠ Radxa 감시: GUI 응답이 0.5 s 끊겨 모두 힘 풀기 (IDLE 48개)
+   382.019 [CAN] [Radxa] [bridge] 모두 힘 풀기 (GUI에서 0.5 s 동안 아무것도 안 옴): IDLE 프레임 48개
+   386.809 [GUI] 정책 보행: Radxa 기록 → logs/policy_walk_20261210_160141_real_clamp12_viblift+stopturn_12Nm/real_walk.npz (12405 KB) + real_walk_io.npz
