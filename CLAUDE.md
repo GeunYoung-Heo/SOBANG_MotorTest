@@ -17,7 +17,20 @@
 
 ### 연결 구성
 
+**Wi-Fi (2026-12-10부터 기본)**
+
+- Radxa `wlan0`가 연구실 Wi-Fi `SRBL313_327`(2.4 GHz)에 스스로 붙는다. 팀원이 설정했다.
+  - NetworkManager에 저장된 Wi-Fi 프로필은 SRBL313_327(우선순위 20), RISE_2.4G, RISE 5G, RISE_5G, 301-916-5G.
+  - 같은 때 시간대도 Asia/Seoul(KST)로 바뀌어 있었다.
+- 12-10 주소: Radxa 192.168.0.14 (공유기 192.168.0.1의 DHCP라 바뀔 수 있음), 노트북 Wi-Fi 192.168.0.9.
+- Radxa는 이 Wi-Fi로 인터넷과 NTP를 쓴다 (12-10 ping 8.8.8.8 OK, 시계 동기화됨). 노트북 ICS가 필요 없다.
+- 노트북에서는 `ssh radxa-wifi`로 접속한다 (아래 '노트북 쪽 설정'). GUI 설정 `config/robot_config.json`의 `radxa_host`도 `radxa-wifi`로 바꿨다.
+- 12-10 측정: ping 60번 손실 0 (평균 12 ms, 최대 40 ms), GUI–중계 왕복 16–17 ms. 랜선은 1.2 ms였다.
+
+**랜선 (2026-11-12 ~ 12-09)**
+
 - 노트북 유선랜(Windows 어댑터 이름 `이더넷`)과 Radxa(`end1`)를 랜선으로 직접 연결했다.
+- 12-10에 보니 `Wired connection 1`에 주소 10.76.170.2/24가 더해져 있었고, 게이트웨이는 비어 있었다. 팀원 노트북(10.76.170.9)이 랜선으로 접속한 기록이 있다 (12-08 오후, 12-10 오전). 192.168.137.188은 그대로라 우리 랜선 접속도 된다.
 - 노트북에서 **인터넷 연결 공유(ICS)** 를 켜 두었다 (Wi-Fi를 이더넷으로 공유).
   - 노트북: 192.168.137.1
   - Radxa: **고정 IP 192.168.137.188/24** (게이트웨이·DNS 192.168.137.1). 2026-11-20에 NetworkManager 프로필 `Wired connection 1`을 manual로 바꿨다. 노트북 ICS의 DHCP가 응답하지 않아 Radxa가 주소를 못 받았기 때문이다.
@@ -29,9 +42,12 @@
 이 노트북에는 SSH 키 인증이 설정되어 있다 (2026-11-12). 비밀번호를 묻지 않는다.
 
 ```powershell
-ssh radxa                          # 대화형 접속 (별칭: radxa, rock-3c, rock-3c.local)
+ssh radxa-wifi                     # Wi-Fi로 대화형 접속 (rock-3c.local을 mDNS로 찾음)
+ssh radxa                          # 랜선으로 대화형 접속 (별칭: radxa, rock-3c, rock-3c.local → 192.168.137.188)
 ssh radxa "uname -a; ip -br addr"  # 명령 하나 실행하고 끝
 ```
+
+아래 예의 `radxa`는 Wi-Fi일 때 `radxa-wifi`로 바꿔 쓴다.
 
 파일 복사 예:
 
@@ -43,12 +59,16 @@ scp radxa:/etc/os-release .
 노트북 쪽 설정:
 - 전용 키: `~\.ssh\id_ed25519_radxa`. 암호 없음. 지문은 `SHA256:Jc6Uudnb3lv5dwLEP8S9lDSQEbEmutz9UqNkMFT7pto`이고, Radxa `~/.ssh/authorized_keys`에 등록되어 있다.
 - `~\.ssh\config`에 `Host radxa rock-3c rock-3c.local` 항목이 있다 (HostName **192.168.137.188**, User radxa, IdentitiesOnly yes). 처음 추가하기 전 파일은 `config.bak_before_radxa`, HostName을 rock-3c.local에서 고정 IP로 바꾸기 전 파일은 `config.bak_before_static_ip`로 백업했다 (2026-11-20, mDNS 이름 찾기가 자주 실패해서).
+- 2026-12-10: 같은 파일에 `Host radxa-wifi`를 더했다 (HostName rock-3c.local, **HostKeyAlias rock-3c.local**, 같은 키). 더하기 전 파일은 `config.bak_before_radxa_wifi`. HostKeyAlias 덕분에 Wi-Fi 주소가 바뀌어도 기존 Radxa 호스트 키로 확인한다.
 - `~\.ssh\known_hosts`에 `rock-3c.local`과 `192.168.137.188`의 호스트 키가 들어 있다.
 - 다른 PC에서는 그 PC의 키를 따로 등록해야 한다.
 
 ### Claude 세션에서 명령을 실행할 때
 
 - `ssh -o BatchMode=yes -o ConnectTimeout=8 radxa "명령"`을 쓴다. BatchMode 덕분에 비밀번호 창에서 멈추지 않는다. 명령마다 새로 접속해도 된다.
+- Wi-Fi일 때 Git Bash의 ssh는 `.local` 이름을 못 찾는다. 그래서 `radxa-wifi` 대신 주소를 직접 준다: `ssh -o BatchMode=yes -o ConnectTimeout=8 -o HostName=192.168.0.14 -o HostKeyAlias=rock-3c.local radxa "명령"`. 주소는 PowerShell `Resolve-DnsName rock-3c.local`로 확인한다. PowerShell(Windows ssh)에서는 `ssh radxa-wifi`가 그대로 된다. GUI도 Windows ssh를 쓴다.
+- 실험 중에는 Radxa에 접속하거나 파일을 복사하지 않는다. GUI의 중계가 돌고 있고, 접속할 때마다 GUI처럼 파일을 덮어쓰게 되기 때문이다.
+- radxa 계정은 `adm`·`systemd-journal` 그룹이 아니라서 `journalctl`로는 자기 기록만 보인다. `journalctl --list-boots`(재부팅 시각)는 보인다.
 - 길거나 여러 줄인 작업은 `ssh radxa 'bash -s' < 스크립트파일`로 보낸다.
 - Windows에 들어 있는 `ssh-keyscan`(OpenSSH_for_Windows 9.5)은 Radxa의 키 교환 방식(sntrup761)을 몰라서 실패한다. 호스트 키를 다시 받아야 하면 Git Bash의 `ssh-keyscan`(OpenSSH 10.2)을 쓴다. `ssh`/`scp`는 Windows 것도 문제없다.
 - 키 인증이 안 될 때만 paramiko + 비밀번호로 접속한다.
@@ -59,6 +79,15 @@ scp radxa:/etc/os-release .
 - Radxa `~/.ssh/authorized_keys`에는 이 노트북 키 말고도 2026-11-11에 등록된 키가 하나 더 있다. 지우지 않는다.
 
 ### 연결이 안 될 때
+
+**Wi-Fi일 때**
+
+- 노트북이 `SRBL313_327`에 붙어 있는지 본다.
+- PowerShell에서 `Resolve-DnsName rock-3c.local`로 Radxa 주소(192.168.0.x)가 나오는지 본다. 안 나오면 Radxa 전원을 확인한다. 공유기 관리 화면의 접속 목록에서 `rock-3c`를 찾아볼 수도 있다.
+- 주소가 나오는데 `ssh radxa-wifi hostname`이 안 되면 `ssh -o HostName=<주소> radxa-wifi hostname`으로 시험한다.
+- 그래도 안 되면 랜선을 꽂고 아래 순서로 한다 (GUI 주소 칸은 `radxa`).
+
+**랜선일 때**
 
 1. 노트북 이더넷 주소를 확인한다.
 
@@ -77,11 +106,12 @@ scp radxa:/etc/os-release .
 4. 공유 없이 랜선만 꽂으면 DHCP가 없어서 Radxa가 IPv6 링크 로컬 주소(`fe80::5507:7849:6547:982`)로 잠깐씩만 보인다. 2026-11-20부터는 고정 IP라 DHCP와 상관없이 192.168.137.188로 보여야 한다.
 5. IPv4가 안 될 때의 비상 접속: IPv6 링크 로컬로 접속된다 (Radxa가 보이는 순간에만). `ssh -i ~/.ssh/id_ed25519_radxa -o IdentitiesOnly=yes -o HostKeyAlias=rock-3c.local radxa@fe80::5507:7849:6547:982%12` (12 = 노트북 '이더넷' ifIndex, `(Get-NetAdapter -Name "이더넷").ifIndex`로 확인).
 
-### 현재 상태 (2026-11-12)
+### 처음 상태 (2026-11-12, 옛 기록)
 
 - CAN 인터페이스 없음. USB 장치도 없음 (CANable은 노트북에 꽂혀 있음).
 - python-can 설치 안 됨.
 - 시간은 NTP로 맞춰져 있고, 시간대는 UTC.
+- 12-10 기준으로는 CANable 두 개와 BMI088이 Radxa에 붙어 있고, 시간대는 KST이며, Wi-Fi로 NTP를 맞춘다 (위 '연결 구성').
 
 ### MotorTestGUI의 Radxa 경유 모드 (2026-11-20 추가)
 
@@ -89,6 +119,8 @@ scp radxa:/etc/os-release .
 - 중계는 표준 라이브러리만 쓴다 (설치 없음). CANable은 `/dev/ttyACM*` 중 USB 16d0:117e를 자동으로 찾아 slcan으로 연다. `--socketcan can0`도 지원.
 - 안전: GUI에서 0.5 s 동안 아무것도 안 오거나, 연결·SSH가 끊기면 본 적 있는 모든 node에 IDLE을 보낸다.
 - 2026-11-20: radxa 계정을 `dialout` 그룹에 넣었다 (`/dev/ttyACM*` 접근용, 사용자 허락받음). 고정 IP로 바꾼 뒤 실제 Radxa에서 SSH 경로를 시험했다 (CAN 장치 없이 `--allow-empty`): 복사 0.4 s, 왕복 1.2 ms, 끊으면 중계 프로그램과 소켓 정리됨. 같은 날 CANable 두 개를 Radxa에 꽂고 실기 확인: `/dev/ttyACM0` = 일련번호 …6C4845 (오른다리, 노트북에서는 COM17), `/dev/ttyACM1` = …884845 (왼다리, COM16). Radxa 경유로 12개 heartbeat 10 Hz 누락 없음, GUI 방식 폴링 50 Hz, 엔코더 요청→응답 평균 4.7 ms (직결 약 0.5 ms), 버스 점유 15%씩, 송신 실패 0.
+- 2026-12-10: `/dev/ttyACM0`/`1` 순서가 바뀌어 있었다 (ACM0 = …884845 왼다리, ACM1 = …6C4845 오른다리). GUI와 중계는 노드가 어느 버스에서 들어오는지로 다리를 알아내므로 순서는 상관없다.
+- ⚠ Radxa 전원이 꺼지면 중계도 꺼져 IDLE을 못 보낸다. 드라이버 `enable_watchdog`도 false라서, 모터 전원이 살아 있으면 모터가 마지막 목표를 붙잡고 있을 수 있다. 12-08 정책 보행 중 '연결 끊김' 두 번(103911, 104333)이 이 경우였다. 12-10에 `journalctl --list-boots`로 확인했다: 그 시각에 Radxa가 정상 종료 없이 꺼졌다 다시 켜졌고, npz도 남지 않았다. 사용자가 그때 비상정지를 눌렀는지, Radxa 전원이 빠진 것인지는 아직 모른다.
 
 ### IMU (2026-11-23)
 
@@ -113,5 +145,14 @@ scp radxa:/etc/os-release .
   - PC 시험 29/29 (11-25 시험 32/32, 12/12도 다시 통과). Radxa에 새 파일을 복사하고 `python3 walk_policy.py`로 점검했다: 다섯 정책 OK, `switch rule: OK`. 실물로는 아직 돌리지 않았다.
 - 2026-12-08: RL 세션이 `real_clamp12_viblift`를 올렸다 (RL 레포 b5bf303, DEPLOY.md 16절: 자이로 진동 내성 + 발 높이, 걷기·서기만 검증). '정책 보행' 탭 드롭다운 맨 위에 넣었다 (기본 선택은 그대로 `real_clamp12`). 노트북 점검 차이 4.9e-6, PC 시험 10/10. Radxa 점검은 아직 (Radxa가 연결돼 있지 않았음). 다음 시험 전에 영점(GUI vs 팀 스토퍼, 최대 4.1° 차이)을 하나로 정해야 한다.
   - 같은 날 Radxa에 새 파일을 복사하고 점검: 여섯 정책 ALL OK (viblift 차이 4.9e-6, 0.74 ms), switch rule OK.
-  - GUI '영점·방향 설정' 탭 맨 위에 **영점 세트**를 넣었다: '이 PC 영점'(robot_config.json) ↔ '가동범위 기반 팀 영점'(팀 레포 legs/calibration.json을 `config/team_zero.json`으로 가져옴, '팀 레포에서 가져오기'). 지금은 '이 PC 영점'을 쓴다. 사용법은 `MotorTestGUI/README.md` 5절.
+  - GUI '영점·방향 설정' 탭 맨 위에 **영점 세트**를 넣었다: '이 PC 영점'(robot_config.json) ↔ '가동범위 기반 팀 영점'(팀 레포 legs/calibration.json을 `config/team_zero.json`으로 가져옴, '팀 레포에서 가져오기'). 12-09부터는 팀 영점 하나만 쓴다 (아래). 사용법은 `MotorTestGUI/README.md` 5절.
   - 같은 날 사용자가 계산 방식을 바꾼 팀 calibration.json을 줘서 '가동범위 기반 팀 영점'을 그 값으로 바꿨다 (`config/team_zero.json`, file_date 2026-12-08). 이 PC 영점과 최대 3.75° (왼쪽 hip pitch) 차이. 팀 레포에서 다시 가져오면 12-07 판으로 덮이니 주의.
+- 2026-12-09: RL 세션이 멈춤·서기·제자리 회전 정책 `real_clamp12_stopturn`(5차 model_21994)과 새 전환 규칙을 올렸다 (RL 레포 2844e29, DEPLOY.md 17절). 걷기는 `real_clamp12_viblift`. stopturn의 policy.yaml `switch_stand_policy: turn` → 선속도 명령이면 걷기, 명령 0·회전만이면 바로 stopturn, 정책 켜기도 stopturn.
+  - 사용자 요청으로 GUI에 **수동조작** 탭을 만들었다: 방향키를 누르고 있는 동안 ↑ 전진 · ← 왼쪽 회전 · → 오른쪽 회전, 모두 떼면 서기 (명령 0). 탭이 보이고 GUI 창이 앞에 있을 때만 키를 받고, 탭·창이 바뀌면 뗀 것으로 본다. 사용법은 `MotorTestGUI/README.md` 14절.
+  - `radxa/real_walk.py`는 2844e29 그대로로 바꿨다 (`real_clamp12_turn`에는 키가 없어 서기·회전 탭은 옛 규칙 그대로). 중계 VERSION 2026-12-09.
+  - 같은 날 사용자 결정: 영점은 **가동범위 기반 팀 영점 하나**. 드롭다운에서 '이 PC 영점'을 뺐다. 팀 파일이 있으면 늘 팀 영점이고, 없으면 예전 PC 영점으로 읽되 정책 탭은 시작하지 않는다 (README 5절).
+- 2026-12-10: Radxa가 Wi-Fi로만 붙어 있어서 `radxa-wifi` 별칭을 만들고 GUI 기본 주소를 그것으로 바꿨다 (위 '연결 구성').
+  - GUI와 같은 묶음으로 새 파일을 복사했다. 해시는 노트북과 같았다.
+  - `python3 walk_policy.py` 결과: 일곱 정책 ALL OK, stopturn 차이 4.8e-6·0.80 ms, 두 전환 규칙 OK (viblift + stopturn → `stand policy turn`).
+  - IMU를 읽어 확인했다. 중계 판은 2026-12-09이고, CANable 2개와 IMU가 잡혔다.
+  - 같은 날 Wi-Fi로 수동조작 탭 첫 실물 실험을 시작했다 (결과는 기록을 받은 뒤 정리).

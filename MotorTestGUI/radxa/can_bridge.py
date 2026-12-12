@@ -30,7 +30,7 @@ CAN 장치:
                      / "floor" (v: 켜는 순간의 명령, 없으면 그대로) / "command" (v) / "stand" (정책 끄고 서기 자세 유지)
                      / "stop"
   9 POLICY   →GUI    JSON (started: Radxa가 정한 정책·한계, status 10 Hz (mode: 지금 도는 정책 walk/turn), stopped, error)
-  INFO의 policy: {files, missing, policies: [{name, torque_clamp_nm}]} (Radxa ~/motor_bridge/policies/에 있는 정책)
+  INFO의 policy: {files, missing, policies: [{name, torque_clamp_nm, switch_stand_policy}]} (Radxa ~/motor_bridge/policies/에 있는 정책)
 
 IMU: GUI가 IMU_CMD start를 보내면 같은 폴더의 imu_reader.py를 별도 프로세스로 띄운다 (BMI088이면 numpy·smbus2가
 그 프로세스에만 필요). IMU가 멈추거나 오류가 나도 CAN 중계와 감시(IDLE)에는 영향이 없다. GUI 연결이 끊기면 IMU도 끈다.
@@ -54,7 +54,7 @@ import threading
 import time
 from collections import deque
 
-VERSION = "2026-11-30"
+VERSION = "2026-12-09"   # 12-09: 수동조작 (real_clamp12_viblift + stopturn, 새 전환 규칙)
 CANABLE_IDS = {("16d0", "117e")}
 SLCAN_BITRATE = {10000: b"0", 20000: b"1", 50000: b"2", 100000: b"3", 125000: b"4", 250000: b"5",
                  500000: b"6", 750000: b"7", 1000000: b"8"}

@@ -17,8 +17,9 @@ from . import protocol as P
 from .config import TEAM_SPAN_DEG, TURN_TO_JOINT_DEG, driver_joint_gains
 from .imu import AXIS_CHOICES, SENSOR_SHORT, axes_valid, gravity_body, roll_pitch_yaw
 from .plots import JointPlots
+from .manual_tab import ManualTab
 from .stand_turn_tab import StandTurnTab
-from .policy_walk import (FORWARD_DEFAULT, FORWARD_MAX, LEAN_OK_DEG, STATE_KO as STATE_KO_POLICY, TILT_LIMIT_DEG,
+from .policy_walk import (FORWARD_DEFAULT, FORWARD_MAX, KIND_KO, LEAN_OK_DEG, STATE_KO as STATE_KO_POLICY, TILT_LIMIT_DEG,
                           TRACK_LIMIT_DEG, TRACK_TIME_S, VBUS_STOP_V)
 from .theme import C, dot_icon
 from .walk import LOG_DIR, open_folder
@@ -142,7 +143,8 @@ class TopBar(QFrame):
         self.radxa_host = QLineEdit()
         self.radxa_host.setPlaceholderText("radxa")
         self.radxa_host.setMaximumWidth(120)
-        self.radxa_host.setToolTip("SSH 별칭이나 주소 (기본 radxa = rock-3c.local). 이 PC에 SSH 키가 등록돼 있어야 합니다.\n"
+        self.radxa_host.setToolTip("SSH 별칭이나 주소. 이 PC에 SSH 키가 등록돼 있어야 합니다.\n"
+                                   "Wi-Fi: radxa-wifi (rock-3c.local) · 랜선: radxa (192.168.137.188, 비우면 이것)\n"
                                    "이미 --listen으로 실행 중인 중계에 바로 붙으려면 tcp://IP:PORT")
         grid.addWidget(_label("CAN 어댑터", "muted"), 0, 0)
         grid.addWidget(self.iface, 0, 1, 1, 2)
@@ -705,6 +707,8 @@ class JointPanel(QWidget):
         self._policy_tab = self.tabs.addTab(_scroll(self._build_policy_tab()), "정책 보행")
         self.st_tab = StandTurnTab(app, lambda text, error: self._show(text, error), lambda fn, *a: self._do(fn, *a))
         self._st_tab = self.tabs.addTab(_scroll(self.st_tab), "서기·회전")
+        self.manual_tab = ManualTab(app, lambda text, error: self._show(text, error), lambda fn, *a: self._do(fn, *a))
+        self._manual_tab = self.tabs.addTab(_scroll(self.manual_tab), "수동조작")
         self._imu_tab = self.tabs.addTab(_scroll(self._build_imu_tab()), "IMU 자세")
         self.tabs.setMinimumHeight(170)
         split.addWidget(self.tabs)
@@ -935,16 +939,15 @@ class JointPanel(QWidget):
         app = self.app
 
         g.addWidget(_label("영점 세트", "muted",
-                           "어느 영점을 쓸지 고릅니다.\n"
-                           "· 이 PC 영점: 이 GUI에서 잡은 영점 (config/robot_config.json의 zero_turn)\n"
-                           "· 가동범위 기반 팀 영점: 팀 레포(promaaa/firefighter-robot)의 legs/calibration.json. auto_zero.py로 기구 끝에서 잰 값\n"
-                           "바꿔도 '이 PC 영점'은 지워지지 않습니다. 토크가 켜진 관절이 있으면 바꿀 수 없습니다\n"
-                           "(영점이 바뀌면 같은 목표에서 관절이 최대 4° 움직임). '설정 저장'을 누르면 다음에 켤 때도 이 세트를 씁니다."),
+                           "영점은 가동범위 기반 팀 영점을 씁니다 (2026-12-09, 12-08 실물 시험 뒤 결정).\n"
+                           "팀 레포(promaaa/firefighter-robot)의 legs/calibration.json, auto_zero.py로 기구 끝에서 잰 값이고\n"
+                           "config/team_zero.json에 사본이 있습니다. '이 PC 영점'(config/robot_config.json의 zero_turn)은\n"
+                           "고를 수 없지만 지우지 않습니다 (팀 영점의 정수 turn을 맞추는 기준으로 씀).\n"
+                           "팀 파일을 다시 가져오면 새 값을 바로 씁니다 (토크가 켜진 관절이 있으면 거부)."),
                     0, 0)
         zs = QHBoxLayout()
         self.zero_src = QComboBox()
-        self.zero_src.addItem("이 PC 영점", "pc")
-        self.zero_src.addItem("가동범위 기반 팀 영점", "team")
+        self.zero_src.addItem("가동범위 기반 팀 영점", "team")        # 2026-12-09: '이 PC 영점'은 목록에서 뺌
         self.zero_fetch_btn = QPushButton("팀 레포에서 가져오기")
         self.zero_fetch_btn.setToolTip("팀 레포 main의 legs/calibration.json을 git으로 받아 config/team_zero.json에 저장합니다\n"
                                        "(비공개 레포라 이 PC의 git 로그인이 필요. 수 초 걸림)")
@@ -1076,7 +1079,6 @@ class JointPanel(QWidget):
         g.addLayout(allrow, 8, 0, 1, 2)
         g.setRowStretch(9, 1)
         self.sweep_start_btn.clicked.connect(self._sweep_start)
-        self.zero_src.currentIndexChanged.connect(self._zero_src_changed)
         self.zero_fetch_btn.clicked.connect(self._zero_fetch)
         self.zero_file_btn.clicked.connect(self._zero_file)
         self.zero_cmp_btn.clicked.connect(self._zero_cmp)
@@ -1107,33 +1109,13 @@ class JointPanel(QWidget):
             lines.append(f"{r['short']:<15s} {d}")
         return "\n".join(lines)
 
-    def _zero_src_changed(self, _i):
-        app = self.app
-        src = self.zero_src.currentData()
-        if src == app.cfg.zero_source:
-            return
-        if src == "team" and (app.cfg.team_zero or {}).get("joints"):
-            text = (f"'{app.zero_source_label('team')}'으로 바꿉니다. 관절마다 각도 읽음이 아래만큼 바뀝니다\n"
-                    "(같은 자세에서 팀 영점으로 읽은 각도 − 이 PC 영점으로 읽은 각도):\n\n" + self._zero_rows_text()
-                    + "\n\n'이 PC 영점'은 지워지지 않아 언제든 되돌릴 수 있습니다. 팀 영점을 쓰는 동안에는 영점 편집이 잠깁니다."
-                    "\n바꿀까요?")
-            if QMessageBox.question(self, "영점 세트", text, QMessageBox.Yes | QMessageBox.No,
-                                    QMessageBox.No) != QMessageBox.Yes:
-                self._sync_zero_src()
-                return
-        err = app.set_zero_source(src)
-        if err:
-            self._show(err, True)
-            self._sync_zero_src()
-            return
-        self._show(f"영점 세트: {app.zero_source_label()}. '설정 저장'을 누르면 다음에 켤 때도 이 세트를 씁니다", False)
-
     def _sync_zero_src(self):
+        """드롭다운은 팀 영점 하나 (2026-12-09). 이름에 팀 파일 날짜·커밋을 붙임."""
         app = self.app
         self.zero_src.blockSignals(True)
-        self.zero_src.setItemText(1, app.cfg.team_zero_label() if (app.cfg.team_zero or {}).get("joints")
+        self.zero_src.setItemText(0, app.cfg.team_zero_label() if (app.cfg.team_zero or {}).get("joints")
                                   else "가동범위 기반 팀 영점 (아직 안 가져옴)")
-        self.zero_src.setCurrentIndex(max(0, self.zero_src.findData(app.cfg.zero_source)))
+        self.zero_src.setCurrentIndex(0)
         self.zero_src.blockSignals(False)
 
     def _zero_fetch(self):
@@ -1158,7 +1140,7 @@ class JointPanel(QWidget):
         head = (f"지금 쓰는 세트: {app.zero_source_label()}\n"
                 f"팀 영점: {tz.get('source', '')} {tz.get('path', '')} · 커밋 {tz.get('file_commit') or '-'} "
                 f"({tz.get('file_date') or '-'}) · 가져온 때 {tz.get('imported_at', '-')}\n\n"
-                "관절마다 '팀 영점으로 읽은 각도 − 이 PC 영점으로 읽은 각도' (같은 자세):\n\n")
+                "관절마다 '팀 영점으로 읽은 각도 − 예전 이 PC 영점으로 읽은 각도' (같은 자세, 참고용):\n\n")
         QMessageBox.information(self, "영점 비교", head + self._zero_rows_text())
 
     def _refresh_zero_src(self):
@@ -1179,12 +1161,12 @@ class JointPanel(QWidget):
         if tf and tf.get("state") == "running":
             txt = f"<span style='color:{C['warning']}'>팀 레포에서 받는 중…</span>"
         elif app.cfg.zero_source == "team":
-            txt = (f"<span style='color:{C['real']}'><b>지금: {app.zero_source_label()}</b></span>{diff} · "
-                   "영점 편집 잠김 (이 PC 영점으로 바꾸면 풀림)")
-        elif has_team:
-            txt = f"지금: <b>이 PC 영점</b>{diff}"
+            txt = (f"<span style='color:{C['real']}'><b>지금: {app.zero_source_label()}</b></span>"
+                   + diff.replace("두 영점 차이", "예전 이 PC 영점과 차이")
+                   + " · 영점 편집 잠김 (팀 파일을 다시 가져오면 바뀜)")
         else:
-            txt = "지금: <b>이 PC 영점</b> · 팀 영점은 아직 가져오지 않았습니다 ('팀 레포에서 가져오기')"
+            txt = (f"<span style='color:{C['warning']}'><b>팀 영점이 없습니다.</b> 지금은 예전 이 PC 영점으로 각도를 읽습니다. "
+                   "'팀 레포에서 가져오기'나 '파일에서…'로 가져오세요 (정책 탭은 팀 영점이 있어야 시작)</span>")
         self.zero_src_status.setText(txt)
 
     def _set_zero_spin_limit(self, which):
@@ -1503,14 +1485,14 @@ class JointPanel(QWidget):
 
     def _refresh_policy(self):
         pw = self.app.policy
-        if self.pw_policy.currentData() != pw.policy_name:     # '서기·회전' 탭이 real_clamp12로 바꿨을 수 있음
+        if self.pw_policy.currentData() != pw.policy_name:     # '서기·회전'·'수동조작' 탭이 정책을 바꿨을 수 있음
             i = self.pw_policy.findData(pw.policy_name)
             if i >= 0:
                 self.pw_policy.blockSignals(True)
                 self.pw_policy.setCurrentIndex(i)
                 self.pw_policy.blockSignals(False)
                 self._pw_sync_policy()
-        other = pw.kind == "standturn"                       # '서기·회전' 탭의 실행 (상태는 그 탭에서)
+        other = pw.kind != "walk"                            # '서기·회전'·'수동조작' 탭의 실행 (상태는 그 탭에서)
         st = "idle" if other and pw.state in ("stopped", "error") else pw.state
         active = pw.active
         self.pw_start.setEnabled(not active)
@@ -1522,7 +1504,7 @@ class JointPanel(QWidget):
         for b in self.pw_quick + [self.pw_vx]:
             b.setEnabled(not (active and other))
         if active and other:
-            self.pw_status.setText(f"<span style='color:{C['warning']}'>'서기·회전' 탭에서 실행 중입니다 "
+            self.pw_status.setText(f"<span style='color:{C['warning']}'>'{KIND_KO.get(pw.kind, pw.kind)}' 탭에서 실행 중입니다 "
                                    f"({pw.policy_name} + {pw.turn_name}). 상태와 명령은 그 탭에서 봅니다.</span> "
                                    f"<span style='color:{C['serious']}'><b>비상: Esc</b></span>")
             return
@@ -1907,6 +1889,7 @@ class JointPanel(QWidget):
         self._refresh_policy()
         self._refresh_zero_src()
         self.st_tab.refresh()
+        self.manual_tab.refresh()
         self._refresh_imu()
         if app.walk.active or app.policy.active:     # 보행 중에는 관절별 명령·영점 변경을 막음 ('힘 풀기'는 그대로 → 중단)
             for b in [self.btn_on, self.btn_on_all, self.btn_zero_all_move, self.btn_clear, self.rel_go, self.abs_go,

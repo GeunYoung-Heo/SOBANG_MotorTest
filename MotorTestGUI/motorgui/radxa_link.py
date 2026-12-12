@@ -52,8 +52,10 @@ SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveI
             "-o", "ServerAliveCountMax=3"]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-HINT = ("확인: Radxa 전원·랜선, 노트북 '이더넷' 주소가 192.168.137.1인지(인터넷 연결 공유), "
-        "PowerShell에서 'ssh radxa hostname'이 되는지 (CLAUDE.md '연결이 안 될 때')")
+HINT = ("확인: 주소 칸이 연결 방법과 맞는지 (Wi-Fi는 radxa-wifi, 랜선은 radxa). "
+        "Wi-Fi: 노트북이 Radxa와 같은 Wi-Fi인지, PowerShell에서 'ssh radxa-wifi hostname'이 되는지. "
+        "랜선: Radxa 전원·랜선, 노트북 '이더넷' 주소가 192.168.137.1인지(인터넷 연결 공유), "
+        "'ssh radxa hostname'이 되는지 (CLAUDE.md '연결이 안 될 때')")
 
 
 def _free_port():

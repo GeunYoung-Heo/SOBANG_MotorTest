@@ -77,6 +77,9 @@ SIM_BACK_1S_DEG = 1.1
 SIM_BACK_6S_DEG = {1: (-10.9, -6.8), -1: (-4.8, 0.0)}
 SIM_SWITCH_JUMP_DEG = (13.0, 19.0)
 SWITCH_HOLD_S = 1.5
+# 수동조작 (RL 2844e29 DEPLOY.md 17절, real_clamp12_stopturn 5차, meta switch_rule.stand_policy "turn"):
+# 회전 명령 rad/s → 시뮬 실측 범위 (양쪽 방향, 영점 조건 여러 개)
+SIM_TURN_RATE_STOPTURN = {0.2: (0.14, 0.21), 0.3: (0.23, 0.29), 0.6: (0.51, 0.51)}
 
 try:  # 에러 이름 (없으면 16진수만)
     sys.path[:0] = [str(GUI_ROOT), str(GUI_ROOT.parent / "BasicTest")]
@@ -283,6 +286,10 @@ class Analysis:
         tn = run.meta.get("turn_policy_name") if run.meta else None
         self.turn_name = tn or None
         self.turn_dir = POLICIES_DIR / tn if tn and (POLICIES_DIR / tn / "policy.onnx").exists() else None
+        # 전환 규칙: "walk" (11-30 서기·회전, 회전 뒤 명령 0 1.5 s → 서기·보행) / "turn" (12-09 수동조작, 선속도 아니면 바로
+        # 멈춤·서기·회전 정책). meta.json switch_rule.stand_policy (11-30 기록에는 없음 → "walk")
+        sr = (run.meta.get("switch_rule") if run.meta else None) or {}
+        self.stand_rule = sr.get("stand_policy") or "walk"
         self.findings = []          # (등급, 문장)  등급: "⚠" 문제·기준 넘음, "ℹ" 참고, "✓" 기준 통과
         self.sections = []          # (제목, 마크다운)
         self.summary = {"folder": run.name}
@@ -1051,11 +1058,12 @@ class Analysis:
                    "정책 전환 = npz mode가 바뀐 시각, 구간 시작부터 s)\n")
         out.append(table(["시작 s", "길이 s", "명령", "vx / wz", "회전 정책", "yaw °/s", "자이로 z °/s", "yaw 변화°",
                           "최대 기울기°", "정책 전환 s"], rows))
+        manual = self.stand_rule == "turn"          # 수동조작 (stopturn): 되돌아감 시뮬 값은 11-30 회전 정책 것이라 안 씀
         if turns:
             trs = []
             for r in turns:
                 key = (round(abs(r["wz"]), 2), 1 if r["wz"] > 0 else -1)
-                sim = SIM_TURN_RATE.get(key)
+                sim = SIM_TURN_RATE_STOPTURN.get(key[0]) if manual else SIM_TURN_RATE.get(key)
                 b6 = SIM_BACK_6S_DEG[key[1]]
                 back = ("–" if r["next"] != "서기" else
                         (f"{r['back1']:+.1f}" if r["back1"] is not None else "–") + " / "
@@ -1064,11 +1072,14 @@ class Analysis:
                 trs.append([f"{r['t']:.1f}", "왼쪽" if r["wz"] > 0 else "오른쪽", f"{abs(r['wz']):g}", f"{r['dur']:.1f}",
                             "–" if r["rate_meas"] is None else f"{r['rate_meas']:.2f}",
                             "–" if sim is None else f"{sim[0]:.2f}–{sim[1]:.2f}", r["next"] or "끝", back,
-                            f"±{SIM_BACK_1S_DEG:g} / {b6[0]:+.1f}~{b6[1]:+.1f}"])
+                            "–" if manual else f"±{SIM_BACK_1S_DEG:g} / {b6[0]:+.1f}~{b6[1]:+.1f}"])
                 txt = (f"{'왼쪽' if r['wz'] > 0 else '오른쪽'} 회전 {abs(r['wz']):g} rad/s {r['dur']:.1f} s: 실측 "
                        + ("–" if r["rate_meas"] is None else f"{r['rate_meas']:.2f} rad/s")
                        + (f" (시뮬 {sim[0]:.2f}–{sim[1]:.2f})" if sim else ""))
-                if r["back6"] is not None:
+                if manual:
+                    if r["back6"] is not None:
+                        txt += f"; 멈춘 뒤 yaw 1 s {r['back1']:+.1f}°, 6 s {r['back6']:+.1f}° (회전 방향 기준)"
+                elif r["back6"] is not None:
                     txt += (f"; 멈춘 뒤 1 s {r['back1']:+.1f}°, 6 s {r['back6']:+.1f}° "
                             f"(시뮬 1 s ±{SIM_BACK_1S_DEG:g}° 안, 6 s {b6[0]:+.1f}~{b6[1]:+.1f}°, − = 되돌아감)")
                 elif r["next"] == "서기":
@@ -1087,7 +1098,8 @@ class Analysis:
         other = same & ~np.isin(np.arange(self.N), swk)
         if swk.size:
             satn = [int((np.abs(self.action[k - 1]) >= 20).sum()) for k in swk]     # 전환 직전 행동이 ±20에 잘린 관절 수
-            jt = ", ".join(f"{self.t[k]:.2f} s {'→회전' if self.mode[k] else '→서기·보행'} {jump[k]:.1f}°"
+            to = ("→멈춤·서기·회전", "→걷기") if manual else ("→회전", "→서기·보행")
+            jt = ", ".join(f"{self.t[k]:.2f} s {to[0] if self.mode[k] else to[1]} {jump[k]:.1f}°"
                            + (f" (직전 행동 ±20 잘림 {n}개)" if n else "") for k, n in zip(swk[:12], satn))
             p99 = pct(jump[other], 99)
             out.append(f"\n정책 전환 {swk.size}번 (시각, 방향, 그 주기 목표 변화 최대): {jt}"
@@ -1100,9 +1112,9 @@ class Analysis:
                      f"(시뮬 {SIM_SWITCH_JUMP_DEG[0]:g}–{SIM_SWITCH_JUMP_DEG[1]:g}°)"
                      + (f"; 전환 직전 행동이 ±20에 잘린 관절이 있던 전환 {sum(1 for n in satn if n)}번 "
                         "(정책 출력이 이미 한계에 붙은 상태에서 바뀌면 크게 튐; 자르기 때문에 토크는 한계 안)" if big else ""))
-            # 회전 → 서기 뒤 전환 지연 (규칙 1.5 s)
+            # 회전 → 서기 뒤 전환 지연 (규칙 1.5 s; 수동조작 규칙에는 없음)
             dl = []
-            for k in swk:
+            for k in ([] if manual else swk):
                 if self.mode[k] == 0 and not (abs(cmd[k, 0]) >= 0.01 or abs(cmd[k, 1]) >= 0.01):
                     j = k
                     while j > 0 and np.allclose(cmd[j - 1], 0) and self.pol[j - 1]:
@@ -1115,7 +1127,8 @@ class Analysis:
             out.append("\n정책 전환 없음 (회전 명령이 없었거나 mode 열이 없음).\n")
         self.summary["turns"] = turns
         self.summary["switches"] = int(swk.size)
-        self.sections.append(("4b. 서기·회전 (정책 전환)", "\n".join(out)))
+        self.sections.append(("4b. 수동조작 (정책 전환: 걷기 ↔ 멈춤·서기·회전)" if manual else "4b. 서기·회전 (정책 전환)",
+                              "\n".join(out)))
 
     def drivers(self):
         """gui_frames.csv: GUI가 받은 Iq·Vbus·heartbeat (정책 중에도 GUI가 요청하는 값)."""

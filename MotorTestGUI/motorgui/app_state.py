@@ -540,13 +540,16 @@ class App:
             self.range_rec[n] = [math.inf, -math.inf]
 
     # ------------------------------------------------------------------ 영점 세트 (이 PC / 가동범위 기반 팀)
-    TEAM_ZERO_LOCKED = ("가동범위 기반 팀 영점을 쓰는 중에는 영점을 바꾸지 않습니다 "
-                        "('영점·방향 설정' 탭 맨 위에서 '이 PC 영점'으로 바꾼 뒤에)")
+    TEAM_ZERO_LOCKED = ("영점은 가동범위 기반 팀 영점을 씁니다 (2026-12-09부터 이 PC 영점은 고르지 않음). "
+                        "영점을 바꾸려면 '영점·방향 설정' 탭 맨 위에서 팀 파일을 다시 가져오세요")
 
     def set_zero_source(self, src):
-        """지금 쓰는 영점 세트를 바꾼다 ("pc" / "team"). 토크가 켜진 관절이 있으면 거부 (영점이 바뀌면 관절이 움직임)."""
+        """지금 쓰는 영점 세트를 바꾼다. 2026-12-09부터 "team"만 (팀 파일이 없어서 "pc"로 읽던 것을 팀으로).
+        토크가 켜진 관절이 있으면 거부 (영점이 바뀌면 관절이 움직임)."""
         if src not in ZERO_SOURCE_KO:
             return f"모르는 영점 세트: {src}"
+        if src == "pc" and src != self.cfg.zero_source:
+            return "이 PC 영점은 2026-12-09부터 쓰지 않습니다 (가동범위 기반 팀 영점만)"
         if src == self.cfg.zero_source:
             return None
         busy = self._walk_busy()
@@ -604,16 +607,19 @@ class App:
         note = f"팀 영점 {len(joints)}개 관절 가져옴 ({self.cfg.team_zero_label()})"
         if probs:
             note += " · 뺀 관절: " + "; ".join(probs)
-        if self.cfg.zero_source == "team":
-            on = [n for n in self.cfg.names if self.closed_loop(n) or
-                  (self.cmdr.get(n) is not None and self.cmdr.get(n).real)]
-            if on:
-                self.cfg.team_zero = old
-                return "팀 영점을 쓰는 중이고 토크가 켜진 관절이 있어 새 값을 적용하지 않았습니다 (모두 힘 푼 뒤 다시)", None
-            self.cfg.apply_zero_source("team")
-            self.cmdr.clear_all()
-            self.reset_range_rec()
-            note += " · 새 값을 바로 적용함"
+        # 2026-12-09: 팀 영점 하나만 씀 → 가져오면 늘 바로 적용 (팀 파일이 없어 이 PC 영점으로 읽던 때도)
+        on = [n for n in self.cfg.names if self.closed_loop(n) or
+              (self.cmdr.get(n) is not None and self.cmdr.get(n).real)]
+        if on or self.policy.active or self.sweep_active:
+            self.cfg.team_zero = old
+            return "토크가 켜져 있거나 정책·가동범위 기록 중이라 새 팀 영점을 적용하지 않았습니다 (모두 힘 푼 뒤 다시)", None
+        was = self.cfg.zero_source
+        self.cfg.apply_zero_source("team")
+        self.cmdr.clear_all()
+        self.reset_range_rec()
+        if was != "team":
+            self.dirty = True
+        note += " · 새 값을 바로 적용함"
         self.log(note)
         return None, note
 

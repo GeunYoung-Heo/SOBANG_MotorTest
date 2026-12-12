@@ -146,13 +146,27 @@ class SwitchingWalkPolicy:
     smoothly. Checked in MuJoCo with the real-robot effects (scripts/sim2sim/eval_stand_turn_switch.py): no fall in
     90 runs, slow yaw 0.1 and 0.2 rad/s tracked, but after a left turn the torso turns back 6-10 deg over the 6 s after
     the stop (right turns 1-5 deg), when the walk policy untwists the hips.
+
+    stand_policy="turn" (12-08, stop/turn policies such as policies/real_clamp12_stopturn): the turn policy also stops
+    and stands, i.e. a linear command -> walk policy, anything else (zero or turn-only) -> turn policy at once. The walk
+    policy hands over in mid-gait at the stop command and the turn policy steps into the parallel stance. It also
+    starts (reset) in the turn policy. stand_policy=None (default) takes switch_stand_policy from the turn policy's
+    policy.yaml ("walk" if absent), so callers that pass only the two folders (the Radxa runner) get the rule the
+    turn policy was trained for.
     """
 
     MIN_LINEAR = 0.01  # m/s
     MIN_TURN = 0.05  # rad/s
     HOLD_S = 1.5
 
-    def __init__(self, walk_dir: str = "policies/real_clamp12", turn_dir: str = "policies/real_clamp12_turn"):
+    def __init__(self, walk_dir: str = "policies/real_clamp12", turn_dir: str = "policies/real_clamp12_turn",
+                 stand_policy: "str | None" = None):
+        if stand_policy is None:
+            with open(os.path.join(turn_dir, "policy.yaml")) as f:
+                stand_policy = yaml.safe_load(f).get("switch_stand_policy", "walk")
+        if stand_policy not in ("walk", "turn"):
+            raise ValueError(f"stand_policy must be 'walk' or 'turn', not {stand_policy!r}")
+        self.stand_policy = stand_policy
         self.walk, self.turn = RealWalkPolicy(walk_dir), RealWalkPolicy(turn_dir)
         for key in ("joint_names", "action_scale", "action_limits", "policy_dt"):
             if getattr(self.walk, key) != getattr(self.turn, key):
@@ -181,10 +195,10 @@ class SwitchingWalkPolicy:
         return self.active.prev_actions
 
     def reset(self):
-        """Call right before the first step; starts with the walk policy."""
+        """Call right before the first step; starts with the policy that stands (stand_policy)."""
         self.walk.reset()
         self.turn.reset()
-        self.mode, self.zero_time, self.switched = "walk", 0.0, False
+        self.mode, self.zero_time, self.switched = self.stand_policy, 0.0, False
 
     def select(self, command) -> str:
         """Applies the rule for this step's command; returns the mode ("walk" or "turn"). Called by step()."""
@@ -193,7 +207,9 @@ class SwitchingWalkPolicy:
         turning = abs(wz) >= self.MIN_TURN
         self.zero_time = 0.0 if (linear or turning) else self.zero_time + self.policy_dt
         new = self.mode
-        if turning and not linear:
+        if self.stand_policy == "turn":
+            new = "walk" if linear else "turn"
+        elif turning and not linear:
             new = "turn"
         elif self.mode == "turn" and (linear or self.zero_time >= self.HOLD_S - 1e-6):
             new = "walk"

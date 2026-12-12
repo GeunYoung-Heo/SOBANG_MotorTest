@@ -34,6 +34,12 @@ gui_frames.csv, gui_log.txt. 분석: python analysis/policy_walk_report.py (READ
 선속도 명령이 오면 바로, 명령 0이 1.5 s 이어지면 서기·보행 정책으로 돌아간다. 정책을 켜는 순간은 서기 (명령 0).
 GUI는 IMU yaw로 회전 실측 속도와 '멈춘 뒤 1 s / 6 s 되돌아감'(RL 절차서가 보려는 값)을 잰다. 기록 폴더:
 logs/policy_walk_<시각>_real_clamp12+turn_12Nm/, status.csv에 mode(Radxa가 돌린 정책)·yaw_deg 열, turns.json.
+
+수동조작 (2026-12-09, '수동조작' 탭, RL 레포 2844e29 DEPLOY.md 17절, kind "manual"): 걷기 = real_clamp12_viblift,
+멈춤·서기·회전 = real_clamp12_stopturn. stopturn의 policy.yaml switch_stand_policy: turn이 Radxa의 SwitchingWalkPolicy에
+새 규칙을 켠다: 선속도 명령이면 걷기 정책, 명령 0이나 회전만 하면 바로 stopturn (걷던 중이면 발을 옮겨 나란히 섬),
+정책을 켤 때도 stopturn. 방향키를 누르는 동안 ↑ 전진 · ← 왼쪽 회전 · → 오른쪽 회전, 모두 떼면 명령 0 (서기).
+기록 폴더: logs/policy_walk_<시각>_real_clamp12_viblift+stopturn_12Nm/ (나머지는 서기·회전과 같음).
 """
 import csv
 import hashlib
@@ -65,7 +71,7 @@ VBUS_STOP_V = 21.5                         # 버스 전압 (절차서 '공통 �
 LEAN_OK_DEG = 2.0                          # 정책 켜기 직전 IMU 앞 숙임 (절차서 11-25 체크리스트)
 # 서기·회전 (2026-11-30, RL 레포 487d7f7 DEPLOY.md 15절): 정책 두 개를 Radxa가 명령에 따라 바꿈
 SWITCH_WALK_POLICY, TURN_POLICY = "real_clamp12", "real_clamp12_turn"
-TURN_ONLY = (TURN_POLICY,)                 # 혼자 돌리지 않는 정책 ('정책 보행' 탭 드롭다운에서 뺌)
+TURN_ONLY = (TURN_POLICY, "real_clamp12_stopturn")   # 혼자 돌리지 않는 정책 ('정책 보행' 탭 드롭다운에서 뺌)
 SWITCH_MIN_LINEAR, SWITCH_MIN_TURN, SWITCH_HOLD_S = 0.01, 0.05, 1.5   # SwitchingWalkPolicy 규칙
 TURN_RATES = (0.1, 0.2, 0.4)               # rad/s, 시뮬에서 본 제자리 회전 속도 (0.1 = 소화 조준 속도)
 TURN_DEFAULT = 0.2                         # 절차서 시험 순서: 0.2 rad/s → 0.1 rad/s
@@ -74,6 +80,15 @@ WALK_SPEED_MIN, WALK_SPEED_MAX, WALK_SPEED_DEFAULT = 0.05, 0.3, 0.2   # 서기·
 SIM_BACK_6S = {+1: (-10.9, -6.8), -1: (-4.8, 0.0)}
 SIM_BACK_1S = 1.1
 MODE_KO = {"walk": "real_clamp12 (서기·보행)", "turn": "real_clamp12_turn (회전)"}
+# 수동조작 (2026-12-09, RL 레포 2844e29 DEPLOY.md 17절): 걷기 + 멈춤·서기·회전 정책 (stopturn yaml switch_stand_policy: turn)
+MANUAL_WALK_POLICY, MANUAL_STOP_POLICY = "real_clamp12_viblift", "real_clamp12_stopturn"
+MANUAL_SPEEDS, MANUAL_SPEED_DEFAULT = (0.1, 0.2, 0.3), 0.1   # 전진 m/s (DEPLOY 17: 첫 멈춤은 0.1–0.2에서)
+MANUAL_RATES, MANUAL_RATE_DEFAULT = (0.2, 0.3, 0.6), 0.3     # 회전 rad/s (DEPLOY 17: 실물 첫 회전은 0.3)
+MANUAL_BRIDGE_VERSION = "2026-12-09"                         # 새 real_walk.py (switch_stand_policy를 읽음)가 든 중계
+MODE_KO_MANUAL = {"walk": "real_clamp12_viblift (걷기)", "turn": "real_clamp12_stopturn (멈춤·서기·회전)"}
+SWITCH_PAIRS = {"standturn": (SWITCH_WALK_POLICY, TURN_POLICY), "manual": (MANUAL_WALK_POLICY, MANUAL_STOP_POLICY)}
+SWITCH_KINDS = tuple(SWITCH_PAIRS)          # 정책 두 개를 Radxa가 바꾸는 실행
+KIND_KO = {"walk": "정책 보행", "standturn": "서기·회전", "manual": "수동조작"}
 CMD_STAND = [0.0, 0.0, 0.0]
 STATE_KO = {"idle": "꺼짐", "starting": "시작 중", "ramp": "서기 자세로 이동 중", "hold": "서기 자세 유지 · 정책 대기",
             "walk": "정책 보행 중", "stand": "정책 끔 · 서기 자세로 돌아가는 중", "stopped": "멈춤", "error": "시작 못 함"}
@@ -100,6 +115,13 @@ POLICY_INFO = {
                           "MuJoCo (Radxa 전환 코드 그대로, 90번): 넘어짐 0, 최대 기울기 9.3°, 0.1·0.2·0.4 rad/s 회전을 따라감.\n"
                           "회전을 시작하면 바로 발을 듦 (무릎 목표 25–35°). 서 있을 때도 발을 조금씩 뗌 (초당 0.2–0.3회).\n"
                           "멈춘 뒤 6초 동안 몸통이 되돌아감: 왼쪽 회전 6.8–10.9°, 오른쪽 0–4.8°."),
+    "real_clamp12_stopturn": ("12-09 · 멈춤·서기·제자리 회전 ('수동조작' 탭에서 real_clamp12_viblift와 함께)",
+                              "RL DEPLOY.md 17절 (5차 model_21994). 선속도 명령이 아니면 바로 이 정책: 걷다가 멈추면 발을 옮겨\n"
+                              "두 발을 나란히 모은 시작 자세로 서고, 제자리에서 발을 들며 돈다. 정책을 켤 때도 이 정책으로 섬.\n"
+                              "MuJoCo (실물 조건, 12 N·m): 넘어짐 0, 멈춘 뒤 0.3–0.5 s에 자리 잡음, 발 앞뒤 0–1 mm·폭 −5..+13 mm\n"
+                              "(영점 정확할 때; ±2° 영점 오차면 앞뒤 평균 8 mm), 회전 0.2 / 0.3 / 0.6 rad/s → 0.14–0.21 / 0.23–0.29 / 0.51,\n"
+                              "회전 중 발 높이 왼발 39–81 · 오른발 59–80 mm (15번 중 1–3번은 한 발을 5–9 mm만 듦).\n"
+                              "실물 첫 회전은 0.3 rad/s, 첫 멈춤은 0.1–0.2 m/s에서 (걷기 정책이 걸음 중간에 넘겨줌)."),
     "real_walk": ("11-24 시험한 정책 · 참고",
                   "2026-11-24 실물 시험 정책 (드라이버 6 N·m로 학습). 6 N·m 자르기에서 0.8초 만에 앞으로 넘어짐.\n"
                   "자르기는 아래 체크박스로 켜고 끔."),
@@ -297,6 +319,7 @@ class PolicyWalk:
         self.vbus_min = None                    # 이번 실행에서 읽은 가장 낮은 버스 전압 (node, V)
         self.lean_at_floor = None
         self._vbus_tripped = False
+        self._rule_stop = False                 # 수동조작: 전환 규칙이 'turn'이 아니라서 멈춤을 보냈음
         self.remote_io_log = None
         self.floor_t = None
         self.t_start = None
@@ -308,8 +331,8 @@ class PolicyWalk:
         self._csv = None
         self._csv_f = None
         self._frames = None                 # FrameRecorder (정책 보행 중 + 멈춘 뒤 2 s)
-        # 서기·회전 탭 (kind "standturn"): 정책 두 개, 버튼으로 명령
-        self.kind = "walk"                  # "walk" ('정책 보행' 탭) / "standturn" ('서기·회전' 탭)
+        # 서기·회전 탭 (kind "standturn")·수동조작 탭 (kind "manual"): 정책 두 개, 버튼·방향키로 명령
+        self.kind = "walk"                  # "walk" ('정책 보행') / "standturn" ('서기·회전') / "manual" ('수동조작')
         self.turn_name = None               # 회전 정책 이름 (서기·회전일 때)
         self.mode = None                    # Radxa가 알린 지금 도는 정책 "walk"/"turn" (정책 중일 때만)
         self.cmd_label = "서기"
@@ -365,6 +388,16 @@ class PolicyWalk:
     def active(self):
         return self.state in ACTIVE_STATES
 
+    @property
+    def switching(self):
+        """정책 두 개를 Radxa가 바꾸는 실행인가 (서기·회전, 수동조작)."""
+        return self.kind in SWITCH_KINDS
+
+    def mode_ko(self, m=None):
+        """Radxa가 알린 mode ("walk"/"turn")의 이름 (실행 종류에 따라)."""
+        m = self.mode if m is None else m
+        return (MODE_KO_MANUAL if self.kind == "manual" else MODE_KO).get(m, m or "—")
+
     def lean(self):
         """IMU 자세로 본 몸통 (앞 숙임°, 오른쪽 기울기°, 전체 기울기°). IMU 값이 없으면 None.
 
@@ -394,7 +427,7 @@ class PolicyWalk:
         if not self.active or self.t_start is None:
             return
         link, cfg = self.app.link, self.app.cfg
-        if self.kind == "standturn":
+        if self.switching:
             now = self.app.now()
             self.heading.update(now, link.imu.fresh_q())
             self._tick_turn(now)
@@ -464,21 +497,26 @@ class PolicyWalk:
 
     # ------------------------------------------------------------------ 시작 전 점검
     def preflight(self, kind="walk"):
-        """시작을 막는 문제 목록. kind "standturn"이면 real_clamp12 + real_clamp12_turn을 본다."""
+        """시작을 막는 문제 목록. kind "standturn"이면 real_clamp12 + real_clamp12_turn,
+        "manual"이면 real_clamp12_viblift + real_clamp12_stopturn (전환 규칙 'turn')을 본다."""
         app, link, cfg = self.app, self.app.link, self.app.cfg
         probs = []
         if self.active:
             return ["이미 정책 보행 중입니다"]
-        if kind == "standturn":
+        if kind in SWITCH_PAIRS:
+            walk_n, turn_n = SWITCH_PAIRS[kind]
             need = []
-            for n in (SWITCH_WALK_POLICY, TURN_POLICY):
+            for n in (walk_n, turn_n):
                 y = POLICIES_DIR / n / "policy.yaml"
                 if not (y.is_file() and (POLICIES_DIR / n / "policy.onnx").is_file()):
                     return [f"GUI에 정책 {n}이 없습니다 (radxa/policies/{n}/)"]
                 lim = read_policy_scalar(y, "torque_clamp_nm")
                 need.append((n, lim if isinstance(lim, float) and lim > 0 else None, read_policy_yaml(y)))
             if need[0][1] != need[1][1] or need[0][2] != need[1][2]:
-                return [f"{TURN_POLICY}의 자르기 한계·관절·서기 자세가 {SWITCH_WALK_POLICY}과 다릅니다"]
+                return [f"{turn_n}의 자르기 한계·관절·서기 자세가 {walk_n}과 다릅니다"]
+            if kind == "manual" and read_policy_scalar(POLICIES_DIR / turn_n / "policy.yaml",
+                                                       "switch_stand_policy") != "turn":
+                return [f"{turn_n}/policy.yaml에 switch_stand_policy: turn이 없습니다 (RL 레포 2844e29 판이 아님)"]
             need = [(n, lim) for n, lim, _ in need]
         else:
             need = [(self.policy_name, self.clamp_nm)]
@@ -503,13 +541,20 @@ class PolicyWalk:
                     elif r.get("torque_clamp_nm") != plim:
                         probs.append(f"Radxa의 {pname} 자르기 한계({r.get('torque_clamp_nm')})가 GUI({plim})와 "
                                      "다릅니다 (끊고 다시 연결)")
+                    elif kind == "manual" and pname == MANUAL_STOP_POLICY and r.get("switch_stand_policy") != "turn":
+                        probs.append(f"Radxa의 {pname}이 옛 판입니다 (switch_stand_policy 없음; 끊고 다시 연결하면 복사됨)")
             ver = str((link.radxa.info or {}).get("version") or "")
             if kind == "standturn" and ver and ver < "2026-11-30":
                 probs.append(f"Radxa 중계가 옛 판({ver})이라 서기·회전을 모릅니다 (끊고 다시 연결하면 새 판이 복사됨)")
+            if kind == "manual" and ver[:10] < MANUAL_BRIDGE_VERSION:
+                probs.append(f"Radxa 중계가 옛 판({ver or '?'})이라 수동조작의 전환 규칙을 모릅니다 "
+                             "(끊고 다시 연결하면 새 판이 복사됨)")
         if app.walk.active:
             probs.append("규칙 기반 보행 테스트 중입니다")
         if app.sweep_active:
             probs.append("가동범위 기록 중입니다")
+        if cfg.zero_source != "team":           # 2026-12-09: 영점은 가동범위 기반 팀 영점 하나
+            probs.append("가동범위 기반 팀 영점이 없습니다 ('영점·방향 설정' 탭 맨 위 '팀 레포에서 가져오기' 또는 '파일에서')")
         now = app.now()
         names = set(cfg.names)
         if set(self.joint_names) != names:
@@ -543,7 +588,10 @@ class PolicyWalk:
     def notes(self, kind="walk"):
         """시작을 막지는 않는 주의 사항."""
         out = []
-        if kind == "standturn":
+        missing = [j.short for j in self.app.cfg.joints if self.app.cfg.team_zero_turn(j) is None]
+        if self.app.cfg.zero_source == "team" and missing:
+            out.append("팀 영점 파일에 없는 관절은 이 PC 영점을 씁니다: " + ", ".join(missing))
+        if kind in SWITCH_KINDS:
             ln = self.lean()
             if ln is not None and ln[2] > 10.0:
                 out.append(f"몸통이 {ln[2]:.0f}° 기울어 있습니다. 정책 중 {TILT_LIMIT_DEG:g}°를 넘으면 Radxa가 멈춥니다")
@@ -567,15 +615,17 @@ class PolicyWalk:
 
     def start(self, kind="walk"):
         """kind "walk": '정책 보행' 탭 (고른 정책 하나, 앞으로 걷기). "standturn": '서기·회전' 탭 (real_clamp12 +
-        real_clamp12_turn, 정책을 켜면 서기, 버튼으로 보행·서기·회전)."""
+        real_clamp12_turn, 정책을 켜면 서기, 버튼으로 보행·서기·회전). "manual": '수동조작' 탭
+        (real_clamp12_viblift + real_clamp12_stopturn, 정책을 켜면 서기, 방향키로 전진·서기·회전)."""
         probs = self.preflight(kind)
         if probs:
             return "시작할 수 없습니다: " + " / ".join(probs)
         app, link, cfg = self.app, self.app.link, self.app.cfg
-        if kind == "standturn":
-            if self.policy_name != SWITCH_WALK_POLICY:
-                self._load_policy(SWITCH_WALK_POLICY)
-            self.turn_name, self.command, self.cmd_label = TURN_POLICY, list(CMD_STAND), "서기"
+        if kind in SWITCH_PAIRS:
+            walk_n, turn_n = SWITCH_PAIRS[kind]
+            if self.policy_name != walk_n:
+                self._load_policy(walk_n)
+            self.turn_name, self.command, self.cmd_label = turn_n, list(CMD_STAND), "서기"
         else:
             self.turn_name = None
         self.kind = kind
@@ -589,8 +639,9 @@ class PolicyWalk:
         name, lim, clamp_on = self.policy_name, self.limit_nm, self.clamp_on
         tag = f"{name}_{lim:g}Nm" if clamp_on else f"{name}_noclamp"     # RL 절차서: 기록 이름에 정책과 limit_nm
         remote_tag = tag
-        if self.turn_name:                                                # 서기·회전: real_clamp12+turn_12Nm
-            tag, remote_tag = f"{name}+turn_{lim:g}Nm", f"{name}-turn_{lim:g}Nm"
+        if self.turn_name:          # 서기·회전: real_clamp12+turn_12Nm, 수동조작: real_clamp12_viblift+stopturn_12Nm
+            sfx = self.turn_name.removeprefix("real_clamp12_")
+            tag, remote_tag = f"{name}+{sfx}_{lim:g}Nm", f"{name}-{sfx}_{lim:g}Nm"
         self.log_dir = LOG_DIR / f"policy_walk_{stamp}_{tag}"
         self.log_dir.mkdir(parents=True, exist_ok=True)
         wall, t_gui = datetime.now(), app.now()
@@ -619,9 +670,17 @@ class PolicyWalk:
                          "turn_policy_onnx_sha256": hashlib.sha256(tonnx.read_bytes()).hexdigest()[:16],
                          "turn_policy_trained_clamp_nm": read_policy_scalar(POLICIES_DIR / self.turn_name / "policy.yaml",
                                                                             "torque_clamp_nm"),
-                         "switch_rule": {"min_linear": SWITCH_MIN_LINEAR, "min_turn": SWITCH_MIN_TURN,
-                                         "hold_s": SWITCH_HOLD_S},
-                         "turn_rates": list(TURN_RATES)})
+                         "switch_rule": ({"stand_policy": "turn", "min_linear": SWITCH_MIN_LINEAR,
+                                          "rule": "linear command -> walk policy; zero or turn-only -> turn policy "
+                                                  "at once; starts in the turn policy (RL 2844e29 DEPLOY 17)"}
+                                         if kind == "manual" else
+                                         {"stand_policy": "walk", "min_linear": SWITCH_MIN_LINEAR,
+                                          "min_turn": SWITCH_MIN_TURN, "hold_s": SWITCH_HOLD_S}),
+                         "turn_rates": list(MANUAL_RATES if kind == "manual" else TURN_RATES)})
+            if kind == "manual":
+                meta.update({"walk_speeds": list(MANUAL_SPEEDS),
+                             "manual_keys": "Up = forward (vx), Left = turn left (+wz), Right = turn right (-wz), "
+                                            "none = stand (0, 0, 0); last pressed key wins"})
         (self.log_dir / "meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
         self._csv_f = open(self.log_dir / "status.csv", "w", newline="", encoding="utf-8")
         self._csv = csv.writer(self._csv_f)
@@ -633,6 +692,7 @@ class PolicyWalk:
         self.remote_log = self.local_log = self.remote_io_log = None
         self.floor_t = self.lean_at_floor = self.vbus_min = None
         self._vbus_tripped = False
+        self._rule_stop = False
         self.mode, self.yaw_floor, self.turns, self._turn, self._after = None, None, [], None, None
         self.heading.reset()
         self.t_start = app.now()
@@ -640,7 +700,9 @@ class PolicyWalk:
             self.state = "starting"
         link.passive_encoder = True
         self._start_frames()
-        self._event((f"시작 요청 (서기·회전: {name} 서기·보행 + {self.turn_name} 회전, 정책을 켜면 서기, "
+        self._event((f"시작 요청 (수동조작: {name} 걷기 + {self.turn_name} 멈춤·서기·회전, 정책을 켜면 서기, "
+                     if kind == "manual" else
+                     f"시작 요청 (서기·회전: {name} 서기·보행 + {self.turn_name} 회전, 정책을 켜면 서기, "
                      if self.turn_name else f"시작 요청 (정책 {name}, 앞으로 {self.command[0]:.2f} m/s, ")
                     + f"영점 {app.zero_source_label()}, "
                     + (f"토크 한계 {lim:g} N·m 켬 (Radxa 목표 자르기"
@@ -663,9 +725,9 @@ class PolicyWalk:
         ln = self.lean()
         self.lean_at_floor = ln
         self._event("정책 켜기 (발이 바닥에 닿음" + (f", IMU 앞 숙임 {ln[0]:+.1f}° 오른쪽 {ln[1]:+.1f}°" if ln else
-                                                 ", IMU 자세 없음") + (", 명령 서기 0" if self.kind == "standturn" else "")
+                                                 ", IMU 자세 없음") + (", 명령 서기 0" if self.switching else "")
                     + ")")
-        if self.kind == "standturn":            # 정책을 켜는 순간은 늘 서기 (명령 0), 명령을 floor와 같이 보냄
+        if self.switching:                      # 정책을 켜는 순간은 늘 서기 (명령 0), 명령을 floor와 같이 보냄
             self._end_turn(self.floor_t, "정책 켜기", measure=False)
             self.command, self.cmd_label = list(CMD_STAND), "서기"
             self.yaw_floor = self.heading.yaw
@@ -678,14 +740,14 @@ class PolicyWalk:
         if self.state != "walk":
             return "정책 보행 중에만 '제자리에 서기'를 합니다"
         self._event("제자리에 서기 요청 (정책 끄고 서기 자세로 1 s, 드라이버 PD로 유지)")
-        if self.kind == "standturn":
+        if self.switching:
             self._end_turn(self.app.now(), "정책 끄고 서기", measure=False)
         return self._send({"cmd": "stand"})
 
     def set_forward(self, vx):
         """앞으로 걷는 속도 [m/s], 0~0.5. 옆·회전은 0 (GUI는 앞으로만 걷게 함)."""
-        if self.kind == "standturn" and self.active:
-            return "'서기·회전' 탭에서 실행 중입니다 (명령은 그 탭의 버튼으로)"
+        if self.switching and self.active:
+            return f"'{KIND_KO[self.kind]}' 탭에서 실행 중입니다 (명령은 그 탭에서)"
         v = [max(0.0, min(FORWARD_MAX, round(float(vx), 3))), 0.0, 0.0]
         if v == self.command:
             return None
@@ -697,9 +759,9 @@ class PolicyWalk:
 
     # ------------------------------------------------------------------ 서기·회전 명령
     def set_command(self, v, label):
-        """서기·회전 탭의 명령 (vx, vy, wz). label: '보행 0.20 m/s' / '서기' / '왼쪽 회전 0.20 rad/s' 같은 이름."""
-        if self.kind != "standturn" or not self.active:
-            return "서기·회전을 시작한 뒤에 씁니다"
+        """서기·회전·수동조작 탭의 명령 (vx, vy, wz). label: '보행 0.20 m/s' / '서기' / '왼쪽 회전 0.20 rad/s' 같은 이름."""
+        if not self.switching or not self.active:
+            return "서기·회전이나 수동조작을 시작한 뒤에 씁니다"
         if self.state != "walk":
             return "정책을 켠 뒤에 씁니다 ('정책 켜기')"
         v = [max(-lim, min(lim, round(float(x), 3))) for x, lim in zip(v, COMMAND_LIMITS)]
@@ -764,8 +826,11 @@ class PolicyWalk:
             self._after = None
             sim = SIM_BACK_6S[rec["sign"]]
             b1 = "?" if rec["back1"] is None else f"{rec['back1']:+.1f}°"
-            self._event(f"{rec['label']} 멈춘 뒤 되돌아감 (회전 방향 기준, − = 되돌아감): 1 s {b1}, "
-                        f"6 s {rec['back6']:+.1f}° (시뮬 1 s ±{SIM_BACK_1S:g}° 안, 6 s {sim[0]:+.1f}~{sim[1]:+.1f}°)")
+            self._event(f"{rec['label']} 멈춘 뒤 {'되돌아감' if self.kind == 'standturn' else 'yaw 변화'} "
+                        f"(회전 방향 기준, − = 되돌아감): 1 s {b1}, "
+                        f"6 s {rec['back6']:+.1f}°"
+                        + (f" (시뮬 1 s ±{SIM_BACK_1S:g}° 안, 6 s {sim[0]:+.1f}~{sim[1]:+.1f}°)"
+                           if self.kind == "standturn" else ""))
 
     def turn_live(self):
         """탭 표시용: 지금 회전 중이면 (경과 s, yaw 변화°, 실측 rad/s 또는 None), 아니면 None."""
@@ -800,7 +865,10 @@ class PolicyWalk:
 
     def on_disconnect(self):
         if self.active:
-            self._finish("stopped", "연결 끊김 (Radxa가 정책을 멈추고 힘을 풂)")
+            # 12-10: 12-08의 두 번은 Radxa 전원이 꺼진 것이었다 (부팅 기록). 그때는 중계도 꺼져 IDLE을 못 보내고,
+            # 드라이버 watchdog이 꺼져 있어 모터가 마지막 목표를 붙잡고 있을 수 있다.
+            self._finish("stopped", "연결 끊김. Radxa 중계가 살아 있으면 정책을 멈추고 힘을 풂. "
+                                    "Radxa 전원이 꺼졌으면 아무도 힘을 풀지 못함 → 모터가 버티고 있으면 로봇 전원 스위치로 끄세요")
 
     # ------------------------------------------------------------------ Radxa에서 (수신 스레드)
     def on_message(self, d):
@@ -818,16 +886,25 @@ class PolicyWalk:
                            " (Radxa가 정책 이름을 알리지 않음: 옛 중계)"))
             if got[0] and got != want:
                 self._event(f"⚠ Radxa 설정이 GUI와 다릅니다: Radxa {got}, GUI {want}")
-            if self.kind == "standturn" and d.get("turn_policy") != self.turn_name:
+            if self.switching and d.get("turn_policy") != self.turn_name:
                 self._event(f"⚠ Radxa 회전 정책 {d.get('turn_policy')!r} ≠ GUI {self.turn_name!r} (옛 중계면 끊고 다시 연결)")
+            if self.kind == "manual" and d.get("stand_policy") != "turn":
+                self._event(f"⚠ Radxa 전환 규칙 {d.get('stand_policy')!r} ≠ 'turn' (수동조작은 새 규칙이어야 함)")
+                self.stop("Radxa 전환 규칙이 'turn'이 아님 (끊고 다시 연결하면 새 판이 복사됨)")
         elif kind == "status":
             self.status = d
             phase = d.get("phase")
-            if self.kind == "standturn":
+            if self.switching:
                 m = d.get("mode") if phase == "walk" else None
                 if m in MODE_KO and self.mode in MODE_KO and m != self.mode:
-                    self._event(f"Radxa 정책 전환 → {MODE_KO[m]}")
+                    self._event(f"Radxa 정책 전환 → {self.mode_ko(m)}")
                 self.mode = m
+                # 수동조작: Radxa에서 실제로 도는 정책 객체의 규칙 (real_walk.py가 옛 판이면 None) → 정책 켜기 전에 멈춤
+                if (self.kind == "manual" and phase in ("hold", "walk") and self.state in ACTIVE_STATES
+                        and d.get("stand_policy") != "turn" and not self._rule_stop):
+                    self._rule_stop = True
+                    self._event(f"⚠ Radxa 정책의 전환 규칙이 {d.get('stand_policy')!r} (수동조작은 'turn')")
+                    self.stop("Radxa의 real_walk.py가 옛 판 (전환 규칙 'turn'이 아님; 끊고 다시 연결)")
             with self.lock:
                 if self.state in ACTIVE_STATES and phase in ("ramp", "hold", "walk", "stand"):
                     if phase != self.state:
@@ -865,7 +942,7 @@ class PolicyWalk:
                 self._event(f"⚠ {msg}")
 
     def _finish(self, state, reason):
-        if self.kind == "standturn" and self.state in ACTIVE_STATES:
+        if self.switching and self.state in ACTIVE_STATES:
             now = self.app.now()
             self._end_turn(now, "멈춤", measure=False)
             done = [t for t in self.turns if t.get("back6") is not None]

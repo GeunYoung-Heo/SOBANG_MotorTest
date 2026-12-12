@@ -15,7 +15,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
-from .policy_walk import (CMD_STAND, LEAN_OK_DEG, LOG_DIR, MODE_KO, POLICY_INFO, SIM_BACK_1S, SIM_BACK_6S,
+from .policy_walk import (CMD_STAND, KIND_KO, LEAN_OK_DEG, LOG_DIR, MODE_KO, POLICY_INFO, SIM_BACK_1S, SIM_BACK_6S,
                           STATE_KO, SWITCH_HOLD_S, SWITCH_WALK_POLICY, TILT_LIMIT_DEG, TRACK_LIMIT_DEG, TRACK_TIME_S,
                           TURN_DEFAULT, TURN_POLICY, TURN_RATES, VBUS_STOP_V, WALK_SPEED_DEFAULT, WALK_SPEED_MAX,
                           WALK_SPEED_MIN, is_turn)
@@ -286,7 +286,7 @@ class StandTurnTab(QWidget):
         self._sync_buttons()
         lines = []
         if other:
-            lines.append(f"<span style='color:{C['warning']}'>'정책 보행' 탭에서 실행 중입니다 ({pw.policy_name}). "
+            lines.append(f"<span style='color:{C['warning']}'>'{KIND_KO.get(pw.kind, pw.kind)}' 탭에서 실행 중입니다 ({pw.policy_name}). "
                          "이 탭의 명령은 쓰지 않습니다.</span>")
         if mine or not pw.active:
             col = {"walk": C["real"], "hold": C["good"], "ramp": C["warning"], "starting": C["warning"],

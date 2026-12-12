@@ -70,6 +70,8 @@ TEAM_SPAN_DEG = {
 # '가동범위 기반 팀 영점'(팀 레포 promaaa/firefighter-robot의 legs/calibration.json, auto_zero.py로 기구 끝에서 잰 것)을 골라 쓴다.
 # 팀 파일의 enc_ref = 관절 0° 자세의 엔코더 위치 소수부 [motor turn] (드라이브 좌표 부호와 상관없음, 같은 pos_estimate).
 # GUI는 그 값을 '이 PC 영점'에 가장 가까운 정수 turn에 맞춰 쓴다 (24° 단위 k가 어긋나지 않게, 차이는 ±12° 안).
+# 2026-12-09 (사용자 결정, 12-08 실물 시험 뒤): 팀 영점 하나만 쓴다. 팀 파일이 있으면 늘 "team", 없을 때만 "pc"로
+# 읽는다 (정책 탭은 막음). '이 PC 영점'은 파일에 남고 위 정수 turn의 기준으로만 쓴다.
 TEAM_ZERO_PATH = GUI_ROOT / "config" / "team_zero.json"     # 가져온 팀 영점 사본 (출처 커밋과 함께)
 TEAM_REPO_URL = "https://github.com/promaaa/firefighter-robot.git"
 TEAM_CALIB_PATH = "legs/calibration.json"
@@ -230,7 +232,7 @@ class RobotConfig:
     imu_baud: int = 230400            # (IM10A용, GUI에서는 안 씀)
     imu_axes: list = field(default_factory=lambda: ["+y", "-x", "+z"])   # 몸통 x, y, z 방향의 IMU 축
     imu_out_hz: float = 200.0         # imu_reader.py 출력 빈도 (정책 보행이 씀. 중계가 GUI로는 약 50 Hz로 솎아 보냄)
-    zero_source: str = "pc"           # 지금 쓰는 영점 세트: "pc" (이 PC 영점) / "team" (가동범위 기반 팀 영점)
+    zero_source: str = "pc"           # 지금 쓰는 영점: "team" (가동범위 기반 팀 영점, 파일이 있으면 늘) / "pc" (팀 파일이 없을 때)
     team_zero: dict | None = field(default=None, repr=False)   # config/team_zero.json 내용
     path: Path = field(default=CONFIG_PATH, repr=False)
 
@@ -311,6 +313,9 @@ class RobotConfig:
         cfg = cls.default()
         cfg.path = Path(path)
         if not cfg.path.exists():
+            cfg.team_zero = load_team_zero(cfg.path.parent / TEAM_ZERO_PATH.name)
+            if cfg.team_zero:
+                cfg.apply_zero_source("team")
             return cfg
         d = json.loads(cfg.path.read_text(encoding="utf-8"))
         can = d.get("can", {})
@@ -361,7 +366,7 @@ class RobotConfig:
             dc = jd.get("dir_checked")
             j.dir_checked = None if not dc else str(dc)
         cfg.team_zero = load_team_zero(cfg.path.parent / TEAM_ZERO_PATH.name)
-        if d.get("zero_source") == "team" and cfg.team_zero:
+        if cfg.team_zero:                   # 2026-12-09: 팀 영점 하나만 씀 (파일의 zero_source가 "pc"여도)
             cfg.apply_zero_source("team")
         return cfg
 

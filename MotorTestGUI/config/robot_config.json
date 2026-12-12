@@ -6,7 +6,7 @@
     "channel2": "COM17",
     "bitrate": 500000,
     "radxa": true,
-    "radxa_host": "radxa"
+    "radxa_host": "radxa-wifi"
   },
   "poll_hz": 50.0,
   "mjcf": "",
