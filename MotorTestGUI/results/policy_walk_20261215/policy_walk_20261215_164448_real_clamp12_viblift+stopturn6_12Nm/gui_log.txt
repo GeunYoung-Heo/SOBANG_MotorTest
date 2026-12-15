@@ -1,0 +1,13 @@
+    42.661 [GUI] 정책 보행: 시작 요청 (수동조작: real_clamp12_viblift 걷기 + real_clamp12_stopturn6 멈춤·서기·회전, 정책을 켜면 서기, 영점 가동범위 기반 팀 영점 (12-08), 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.6265, L hip yaw 부호 -1 영점 0.3061, L hip pitch 부호 -1 영점 1.6793, L knee pitch 부호 -1 영점 -2.5318, L ankle pitch 부호 -1 영점 1.1250, L ankle roll 부호 -1 영점 0.2123, R hip roll 부호 -1 영점 1.0897, R hip yaw 부호 -1 영점 0.2882, R hip pitch 부호 -1 영점 -1.2182, R knee pitch 부호 -1 영점 4.0847, R ankle pitch 부호 -1 영점 -1.1490, R ankle roll 부호 -1 영점 1.0152
+    43.426 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'started', 'log': '/home/radxa/motor_bridge/logs/real_walk_20261215_164448_real_clamp12_viblift-stopturn6_12Nm.npz', 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn6', 'stand_policy': 'turn', 'torque_clamp': True, 'limit_nm': 12.0, 'trained_clamp': True, 'tilt_limit_deg': 30.0, 'track_limit_deg': 30.0, 'track_time_s': 0.5}
+    43.426 [GUI] 정책 보행: Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12_viblift, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+    47.903 [GUI] 정책 보행: 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+    55.479 [GUI] 정책 보행: 멈춤 요청: 수동조작 '멈춤' 버튼
+    55.480 [GUI] 모두 힘 풀기 (수동조작 '멈춤' 버튼)
+    55.483 [CAN] 모든 노드 IDLE 명령 (12개, 버스 2개)
+    55.520 [CAN] [Radxa] [bridge] 모두 힘 풀기 (정책 멈춤: 수동조작 '멈춤' 버튼): IDLE 프레임 35개
+    55.568 [CAN] [Radxa] stopped: stop requested; log -> /home/radxa/motor_bridge/logs/real_walk_20261215_164448_real_clamp12_viblift-stopturn6_12Nm.npz
+    55.611 [GUI] 정책 보행: 목표를 자른 주기 0 / 583, 추종 오차 최대 1.1°, 버스 전압 최저 24.55 V (node 6)
+    55.623 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'stopped', 'reason': "수동조작 '멈춤' 버튼", 'log': '/home/radxa/motor_bridge/logs/real_walk_20261215_164448_real_clamp12_viblift-stopturn6_12Nm.npz', 'log_size': 462078, 'io_log': '/home/radxa/motor_bridge/logs/real_walk_20261215_164448_real_clamp12_viblift-stopturn6_12Nm_io.npz', 'clamp_cycles': 0, 'sent': 583, 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn6', 'track_err_max_deg': 1.1}
+    55.634 [GUI] 정책 보행: 멈춤: 수동조작 '멈춤' 버튼
+    57.072 [GUI] 정책 보행: Radxa 기록 → logs/policy_walk_20261215_164448_real_clamp12_viblift+stopturn6_12Nm/real_walk.npz (451 KB) + real_walk_io.npz

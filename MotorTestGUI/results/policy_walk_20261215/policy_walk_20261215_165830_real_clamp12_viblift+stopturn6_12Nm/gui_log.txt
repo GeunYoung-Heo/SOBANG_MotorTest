@@ -1,0 +1,13 @@
+    86.080 [GUI] 정책 보행: 시작 요청 (수동조작: real_clamp12_viblift 걷기 + real_clamp12_stopturn6 멈춤·서기·회전, 정책을 켜면 서기, 영점 가동범위 기반 팀 영점 (12-08), 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.6265, L hip yaw 부호 -1 영점 0.3061, L hip pitch 부호 -1 영점 1.6793, L knee pitch 부호 -1 영점 -2.5318, L ankle pitch 부호 -1 영점 1.6386, L ankle roll 부호 -1 영점 0.2123, R hip roll 부호 -1 영점 1.0897, R hip yaw 부호 -1 영점 0.2882, R hip pitch 부호 -1 영점 -1.2182, R knee pitch 부호 -1 영점 4.0847, R ankle pitch 부호 -1 영점 -1.1490, R ankle roll 부호 -1 영점 1.0152
+    86.617 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'started', 'log': '/home/radxa/motor_bridge/logs/real_walk_20261215_165830_real_clamp12_viblift-stopturn6_12Nm.npz', 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn6', 'stand_policy': 'turn', 'torque_clamp': True, 'limit_nm': 12.0, 'trained_clamp': True, 'tilt_limit_deg': 30.0, 'track_limit_deg': 30.0, 'track_time_s': 0.5}
+    86.617 [GUI] 정책 보행: Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12_viblift, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+    90.980 [GUI] 정책 보행: 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+   138.479 [GUI] 정책 보행: 정책 켜기 (발이 바닥에 닿음, IMU 앞 숙임 +1.8° 오른쪽 +0.5°, 명령 서기 0)
+   138.586 [GUI] 정책 보행: 정책 보행 시작
+   142.434 [GUI] 정책 보행: 명령: 전진 0.20 m/s (vx 0.20 m/s, wz +0.00 rad/s)
+   142.564 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   143.672 [CAN] [Radxa] stopped: driver errors ['leg_left_hip_pitch_joint (node 5) axis_error 0x2']; log -> /home/radxa/motor_bridge/logs/real_walk_20261215_165830_real_clamp12_viblift-stopturn6_12Nm.npz
+   143.788 [GUI] 정책 보행: 목표를 자른 주기 20 / 2833, 추종 오차 최대 26.5°, 버스 전압 최저 24.45 V (node 6)
+   143.789 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'stopped', 'reason': "driver errors ['leg_left_hip_pitch_joint (node 5) axis_error 0x2']", 'log': '/home/radxa/motor_bridge/logs/real_walk_20261215_165830_real_clamp12_viblift-stopturn6_12Nm.npz', 'log_size': 2225502, 'io_log': '/home/radxa/motor_bridge/logs/real_walk_20261215_165830_real_clamp12_viblift-stopturn6_12Nm_io.npz', 'clamp_cycles': 20, 'sent': 2833, 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn6', 'track_err_max_deg': 26.5}
+   143.790 [GUI] 정책 보행: 멈춤: driver errors ['leg_left_hip_pitch_joint (node 5) axis_error 0x2']
+   146.259 [GUI] 정책 보행: Radxa 기록 → logs/policy_walk_20261215_165830_real_clamp12_viblift+stopturn6_12Nm/real_walk.npz (2173 KB) + real_walk_io.npz

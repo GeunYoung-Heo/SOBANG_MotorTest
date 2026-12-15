@@ -1,0 +1,24 @@
+{
+ "folder": "policy_walk_20261215_164209_real_clamp12_viblift+stopturn6_12Nm",
+ "cycles": 4,
+ "dur_ramp": 0.08001018000140903,
+ "dur_hold": 0.0,
+ "dur_policy": 0.0,
+ "reason_npz": "driver errors ['leg_right_hip_pitch_joint 엔코더 응답 5주기 연속 없음']",
+ "reason_gui": "멈춤: driver errors ['leg_right_hip_pitch_joint 엔코더 응답 5주기 연속 없음']",
+ "period_p99": 20.099444459710867,
+ "period_max": 20.101421999697777,
+ "n_period_over30": 0,
+ "loop_p99": 13.718215540066012,
+ "stale_encoder": 3,
+ "imu_same": 0,
+ "vbus_min": 24.691186904907227,
+ "vbus_max": 25.073877334594727,
+ "findings": [
+  "⚠ 드라이버 문제로 멈춤: driver errors ['leg_right_hip_pitch_joint 엔코더 응답 5주기 연속 없음']",
+  "⚠ 엔코더 정체 응답 3번 (정책 중 0.00 %). 5주기 연속이면 Radxa가 멈춤.",
+  "ℹ 정책을 켜지 않은 기록입니다 (이동·유지만).",
+  "ℹ 엔코더 읽기가 8 ms 기다림 한도에 닿은 표본이 있습니다 (최대 8.4 ms).",
+  "✓ 주기 최대 20.1 ms (30 ms 넘은 적 없음)."
+ ]
+}

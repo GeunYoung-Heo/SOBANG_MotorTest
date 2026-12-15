@@ -1,0 +1,5 @@
+t_gui,phase,cycles,read_ms,period_ms,tilt_deg,imu_age_ms,vx,vy,wz,torque_clamp,clamped_joints,clamp_frac,miss,limit_nm,track_err_deg,vbus_min_v,mode,yaw_deg,target_leg_left_hip_roll_joint,target_leg_left_hip_yaw_joint,target_leg_left_hip_pitch_joint,target_leg_left_knee_pitch_joint,target_leg_left_ankle_pitch_joint,target_leg_left_ankle_roll_joint,target_leg_right_hip_roll_joint,target_leg_right_hip_yaw_joint,target_leg_right_hip_pitch_joint,target_leg_right_knee_pitch_joint,target_leg_right_ankle_pitch_joint,target_leg_right_ankle_roll_joint
+703.693,ramp,0,0.0,0.0,1.13,0.9,0.0,0.0,0.0,True,0,0.0,0,12.0,0.0,24.69,walk,-65.74,,,,,,,,,,,,
+703.771,ramp,0,0.0,0.0,1.18,8.2,0.0,0.0,0.0,True,0,0.0,0,12.0,0.0,24.69,walk,-65.74,,,,,,,,,,,,
+703.915,ramp,0,0.0,0.0,1.26,2.2,0.0,0.0,0.0,True,0,0.0,0,12.0,0.0,24.69,walk,-65.95,,,,,,,,,,,,
+704.057,ramp,6,8.37,20.0,1.41,3.6,0.0,0.0,0.0,True,0,0.0,5,12.0,0.5,24.69,walk,-66.03,0.0713,0.0812,-0.009,-0.0915,-0.1276,-0.0076,0.0656,0.0134,0.0029,0.0116,0.0847,0.1891

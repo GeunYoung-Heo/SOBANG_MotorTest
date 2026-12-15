@@ -1,0 +1,30 @@
+{
+ "folder": "policy_walk_20261215_164448_real_clamp12_viblift+stopturn6_12Nm",
+ "cycles": 582,
+ "dur_ramp": 3.9998766000024943,
+ "dur_hold": 7.639764306004764,
+ "dur_policy": 0.0,
+ "reason_npz": "stop requested",
+ "reason_gui": "멈춤: 수동조작 '멈춤' 버튼",
+ "period_p99": 20.81062720000375,
+ "period_max": 21.186898999999926,
+ "n_period_over30": 0,
+ "loop_p99": 10.054133569996361,
+ "stale_encoder": 35,
+ "imu_same": 0,
+ "hold_lean_fwd": 1.202619319405295,
+ "hold_lean_right": -0.1262405530835796,
+ "imu_minus_kin_fwd_hold": 1.415955930624296,
+ "imu_minus_kin_right_hold": 0.9885578718936209,
+ "s2_max_err": 0.7081572786338801,
+ "s2_sym_max": 0.4073773047180129,
+ "vbus_min": 24.55341911315918,
+ "vbus_max": 25.043262481689453,
+ "findings": [
+  "⚠ 엔코더 정체 응답 35번 (정책 중 0.00 %). 5주기 연속이면 Radxa가 멈춤.",
+  "ℹ 정책을 켜지 않은 기록입니다 (이동·유지만).",
+  "ℹ 운영자·GUI 쪽에서 멈춤: 멈춤: 수동조작 '멈춤' 버튼",
+  "✓ 주기 최대 21.2 ms (30 ms 넘은 적 없음).",
+  "✓ S2: 유지 중 모든 관절이 서기 목표 1° 안 (최대 0.71°)."
+ ]
+}
