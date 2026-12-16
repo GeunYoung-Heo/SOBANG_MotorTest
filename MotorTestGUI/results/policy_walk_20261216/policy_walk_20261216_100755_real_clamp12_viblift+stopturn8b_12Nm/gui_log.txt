@@ -1,0 +1,48 @@
+   526.404 [GUI] 정책 보행: 시작 요청 (수동조작: real_clamp12_viblift 걷기 + real_clamp12_stopturn8b 멈춤·서기·회전, 정책을 켜면 서기, 영점 가동범위 기반 팀 영점 (12-08), 토크 한계 12 N·m 켬 (Radxa 목표 자르기, 정책 학습 값), 정지: 기울기 30°·추종 오차 30° 0.5 s·Vbus 21.5 V): L hip roll 부호 -1 영점 0.6265, L hip yaw 부호 -1 영점 0.3061, L hip pitch 부호 -1 영점 1.6793, L knee pitch 부호 -1 영점 0.4682, L ankle pitch 부호 -1 영점 1.6386, L ankle roll 부호 -1 영점 0.2123, R hip roll 부호 -1 영점 0.0897, R hip yaw 부호 -1 영점 0.2882, R hip pitch 부호 -1 영점 -1.2182, R knee pitch 부호 -1 영점 0.0847, R ankle pitch 부호 -1 영점 -1.1490, R ankle roll 부호 -1 영점 1.0152
+   526.589 [GUI] 정책 보행: Radxa에서 시작: 서기 자세로 4 s 이동 (정책 real_clamp12_viblift, 토크 한계 12 N·m, 기울기 정지 30.0°, 추종 오차 정지 30.0° 0.5 s)
+   526.590 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'started', 'log': '/home/radxa/motor_bridge/logs/real_walk_20261216_100755_real_clamp12_viblift-stopturn8b_12Nm.npz', 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn8b', 'stand_policy': 'turn', 'torque_clamp': True, 'limit_nm': 12.0, 'trained_clamp': True, 'tilt_limit_deg': 30.0, 'track_limit_deg': 30.0, 'track_time_s': 0.5}
+   530.965 [GUI] 정책 보행: 서기 자세 도달, 유지 중 (발이 바닥에 닿으면 '정책 켜기')
+   576.814 [CAN] ⚠ Radxa 통신 끊김: 힘은 Radxa가 3 s까지 유지하고, 그 안에 안 돌아오면 모두 풉니다. 지금은 Esc가 바로 닿지 않습니다 (급하면 로봇 비상정지)
+   577.115 [CAN] Radxa 통신이 돌아옴 (0.8 s 끊김)
+   577.197 [CAN] [Radxa] GUI 통신이 0.8 s 끊겼다가 돌아옴 (힘은 유지)
+   577.197 [CAN] [Radxa] [bridge] GUI 통신이 0.8 s 끊겼다가 돌아옴 (힘은 유지)
+   577.836 [CAN] ⚠ Radxa 통신 끊김: 힘은 Radxa가 3 s까지 유지하고, 그 안에 안 돌아오면 모두 풉니다. 지금은 Esc가 바로 닿지 않습니다 (급하면 로봇 비상정지)
+   578.834 [CAN] Radxa 통신이 돌아옴 (1.5 s 끊김)
+   579.037 [CAN] [Radxa] GUI 통신이 1.5 s 끊겼다가 돌아옴 (힘은 유지)
+   579.037 [CAN] [Radxa] [bridge] GUI 통신이 1.5 s 끊겼다가 돌아옴 (힘은 유지)
+   579.921 [CAN] ⚠ Radxa 통신 끊김: 힘은 Radxa가 3 s까지 유지하고, 그 안에 안 돌아오면 모두 풉니다. 지금은 Esc가 바로 닿지 않습니다 (급하면 로봇 비상정지)
+   580.115 [CAN] Radxa 통신이 돌아옴 (0.7 s 끊김)
+   580.133 [CAN] [Radxa] [bridge] GUI 통신이 0.7 s 끊겼다가 돌아옴 (힘은 유지)
+   580.134 [CAN] [Radxa] GUI 통신이 0.7 s 끊겼다가 돌아옴 (힘은 유지)
+   583.955 [CAN] ⚠ Radxa 통신 끊김: 힘은 Radxa가 3 s까지 유지하고, 그 안에 안 돌아오면 모두 풉니다. 지금은 Esc가 바로 닿지 않습니다 (급하면 로봇 비상정지)
+   584.194 [CAN] Radxa 통신이 돌아옴 (0.8 s 끊김)
+   584.241 [CAN] [Radxa] GUI 통신이 0.8 s 끊겼다가 돌아옴 (힘은 유지)
+   584.241 [CAN] [Radxa] [bridge] GUI 통신이 0.8 s 끊겼다가 돌아옴 (힘은 유지)
+   591.934 [CAN] ⚠ Radxa 통신 끊김: 힘은 Radxa가 3 s까지 유지하고, 그 안에 안 돌아오면 모두 풉니다. 지금은 Esc가 바로 닿지 않습니다 (급하면 로봇 비상정지)
+   592.055 [CAN] Radxa 통신이 돌아옴 (0.6 s 끊김)
+   592.068 [CAN] [Radxa] GUI 통신이 0.6 s 끊겼다가 돌아옴 (힘은 유지)
+   592.068 [CAN] [Radxa] [bridge] GUI 통신이 0.6 s 끊겼다가 돌아옴 (힘은 유지)
+   603.679 [GUI] 정책 보행: 정책 켜기 (발이 바닥에 닿음, IMU 앞 숙임 -3.9° 오른쪽 +0.5°, 명령 서기 0)
+   603.738 [GUI] 정책 보행: 정책 보행 시작
+   610.909 [GUI] 정책 보행: 명령: 전진 0.20 m/s (vx 0.20 m/s, wz +0.00 rad/s)
+   610.958 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_viblift (걷기)
+   620.366 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   620.409 [GUI] 정책 보행: Radxa 정책 전환 → real_clamp12_stopturn8b (멈춤·서기·회전)
+   627.267 [GUI] 정책 보행: 명령: 오른쪽 회전 0.3 rad/s (vx 0.00 m/s, wz -0.30 rad/s)
+   634.857 [GUI] 정책 보행: 오른쪽 회전 0.3 rad/s 끝: 7.6 s, yaw +123°, 실측 0.27 rad/s (명령 0.30) → 서기
+   634.858 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   639.334 [GUI] 정책 보행: 되돌아감 재기 중단 (왼쪽 회전 0.3 rad/s, 멈춘 뒤 4.5 s): 그동안 +2.8°
+   639.334 [GUI] 정책 보행: 명령: 왼쪽 회전 0.3 rad/s (vx 0.00 m/s, wz +0.30 rad/s)
+   647.568 [GUI] 정책 보행: 왼쪽 회전 0.3 rad/s 끝: 8.2 s, yaw +103°, 실측 0.23 rad/s (명령 0.30) → 서기
+   647.569 [GUI] 정책 보행: 명령: 서기 (vx 0.00 m/s, wz +0.00 rad/s)
+   649.629 [GUI] 정책 보행: 멈춤 요청: 모두 힘 풀기 (Esc / 빨간 버튼)
+   649.630 [GUI] 모두 힘 풀기 (Esc / 빨간 버튼)
+   649.633 [CAN] 모든 노드 IDLE 명령 (12개, 버스 2개)
+   649.651 [CAN] [Radxa] [bridge] 모두 힘 풀기 (정책 멈춤: 모두 힘 풀기 (Esc / 빨간 버튼)): IDLE 프레임 48개
+   649.924 [CAN] [Radxa] stopped: stop requested; log -> /home/radxa/motor_bridge/logs/real_walk_20261216_100755_real_clamp12_viblift-stopturn8b_12Nm.npz
+   650.159 [GUI] 정책 보행: 목표를 자른 주기 921 / 6139, 추종 오차 최대 34.0°, 버스 전압 최저 24.17 V (node 6)
+   650.159 [CAN] [Radxa] [bridge] 정책 보행: {'type': 'stopped', 'reason': '모두 힘 풀기 (Esc / 빨간 버튼)', 'log': '/home/radxa/motor_bridge/logs/real_walk_20261216_100755_real_clamp12_viblift-stopturn8b_12Nm.npz', 'log_size': 4817982, 'io_log': '/home/radxa/motor_bridge/logs/real_walk_20261216_100755_real_clamp12_viblift-stopturn8b_12Nm_io.npz', 'clamp_cycles': 921, 'sent': 6139, 'policy': 'real_clamp12_viblift', 'turn_policy': 'real_clamp12_stopturn8b', 'track_err_max_deg': 34.0}
+   650.160 [GUI] 정책 보행: 되돌아감 재기 중단 (멈춤, 멈춘 뒤 2.6 s): 그동안 +10.3°
+   650.160 [GUI] 정책 보행: 회전 2번 (되돌아감 6 s까지 잰 것 0번): 오른쪽 회전 0.3 rad/s 7.6 s 실측 0.27 rad/s; 왼쪽 회전 0.3 rad/s 8.2 s 실측 0.23 rad/s
+   650.161 [GUI] 정책 보행: 멈춤: 모두 힘 풀기 (Esc / 빨간 버튼)
+   653.830 [GUI] 정책 보행: Radxa 기록 → logs/policy_walk_20261216_100755_real_clamp12_viblift+stopturn8b_12Nm/real_walk.npz (4705 KB) + real_walk_io.npz
